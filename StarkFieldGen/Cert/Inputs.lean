@@ -16,13 +16,16 @@ def format : Nat := 2
 def fixedPaths : Array String :=
   #["lean-toolchain", "lake-manifest.json", "lakefile.toml", "StarkFieldGen.lean"]
 
+/-- The directory whose `.lean` files at any depth are inputs. -/
+def sourceRoot : String := "StarkFieldGen"
+
 /-- Phase 0 has no configuration file, so the configuration input is empty. -/
 def configBytes : ByteArray := .empty
 
 /-- A symlink is refused rather than followed, so the digest covers exactly the bytes in the
 tree. -/
 private def symlinkError (path : String) : IO.Error :=
-  .userError s!"{path} is a symlink; verification inputs must be regular files"
+  .userError s!"{path} is a symlink; inputs and their directories must not be symlinks"
 
 /-- Paths of the `.lean` files under `dir` at any depth. -/
 partial def leanFiles (dir : String) : IO (Array String) := do
@@ -38,9 +41,9 @@ partial def leanFiles (dir : String) : IO (Array String) := do
 /-- Repository-relative paths of the input files, separated by `/`, in bytewise order. Run from
 the repository root. -/
 def paths : IO (Array String) := do
-  for path in fixedPaths do
+  for path in fixedPaths.push sourceRoot do
     if (← System.FilePath.symlinkMetadata path).type == .symlink then throw (symlinkError path)
-  return (fixedPaths ++ (← leanFiles "StarkFieldGen")).qsort (· < ·)
+  return (fixedPaths ++ (← leanFiles sourceRoot)).qsort (· < ·)
 
 /-- Appends the record of one input: the hex SHA-256 of `content`, `label`, and a NUL byte. -/
 private def pushRecord (records content : ByteArray) (label : String) : ByteArray :=
