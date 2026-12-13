@@ -16,6 +16,17 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           use-mathlib-cache: true
+      - name: Axioms and forbidden attributes
+        run: lake exe axiomcheck
+      - name: Manifest is deterministic
+        run: lake exe manifest out && lake exe manifest out2 && diff -r out out2
+      - name: Manifest exports exactly the BabyBear certificate
+        run: >-
+          jq -e '[.entries[] | {cert, modulus}] ==
+          [{"cert": "StarkFieldGen.BabyBear.mulCert", "modulus": "0x78000001"}]'
+          out/manifest.json
+      - name: Axiom check rejects the negative cases
+        run: scripts/check-axiom-negatives.sh
 
   rust:
     runs-on: ubuntu-latest

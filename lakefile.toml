@@ -11,3 +11,17 @@ rev = "v4.34.1"
 
 [[lean_lib]]
 name = "StarkFieldGen"
+globs = ["StarkFieldGen.*"]
+
+[[lean_exe]]
+name = "manifest"
+root = "StarkFieldGen.Cert.Manifest"
+
+[[lean_exe]]
+name = "axiomcheck"
+root = "AxiomCheck"
+
+[[lean_lib]]
+name = "AxiomNegatives"
+srcDir = "test"
+globs = ["AxiomNegatives.*"]
