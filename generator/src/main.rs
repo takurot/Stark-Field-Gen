@@ -6,7 +6,10 @@ use stark_field_gen::manifest::{collate, P0_REQUIRED};
 use stark_field_gen::print::print_crate;
 
 const USAGE: &str = "usage: stark-field-gen generate --manifest <dir> --repo <path> --rev <rev> \
-                     --out <dir> [--name <crate-name>]";
+                     --out <dir> [--name <crate-name>]\n\
+                     Phase 0 trusts the manifest's provenance: it does not check that the \
+                     proofs were built and audited.\n\
+                     Use scripts/pipeline.sh, which does both before it runs this command.";
 
 struct Args {
     manifest: PathBuf,
