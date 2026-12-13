@@ -45,6 +45,27 @@ fn r_inv_inverts_r() {
     assert_eq!(canonical(stored(5)), 5);
 }
 
+/// Products computed outside this crate as a·b·2⁻³² mod p, so a shared mistake in `canonical`
+/// and `mul` cannot hide. 0xffffffe is R mod p, the stored form of 1.
+#[test]
+fn fixed_vectors() {
+    let vectors: [(u32, u32, u32); 10] = [
+        (0x0, 0x0, 0x0),
+        (0x0, 0x78000000, 0x0),
+        (0x1, 0x1, 0x38400000),
+        (0x1, 0x78000000, 0x3fc00001),
+        (0x2, 0x3, 0x617ffffe),
+        (0x78000000, 0x78000000, 0x38400000),
+        (0xffffffe, 0xffffffe, 0xffffffe),
+        (0xffffffe, 0x12345678, 0x12345678),
+        (0x12345678, 0x6789abcd, 0x1a2a4129),
+        (0x77ffffff, 0x78000000, 0x70800000),
+    ];
+    for (a, b, expected) in vectors {
+        assert_eq!(mul(a, b), expected, "mul({a:#x}, {b:#x})");
+    }
+}
+
 #[test]
 fn boundary_pairs() {
     let p = MODULUS;
