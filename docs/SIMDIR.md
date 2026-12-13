@@ -108,7 +108,7 @@ For example, the instruction `r8: u64 = shr64 r6 32` is `{"args":[{"reg":6}],"op
 | `rep` | string | Representation, `"monty"` |
 | `backend` | string | Backend, `"scalar"` |
 | `modulus` | string | `p` in hex |
-| `consts` | array | Named constants of the program in declaration order, each `{"name": <name>, "value": "<hex>"}` |
+| `consts` | array | Constants of the representation, read from the certificate's validated parameters, each `{"name": <name>, "value": "<hex>"}`. For `monty` this is `mu` |
 | `cert` | string | Lean declaration name of the certificate, for example `"StarkFieldGen.BabyBear.mulCert"` |
 | `ir` | string | Path of the IR file relative to the manifest, `"ir/<cert>.json"` |
 | `irDigest` | string | SHA-256 of the IR file |

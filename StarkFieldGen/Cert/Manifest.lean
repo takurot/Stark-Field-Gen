@@ -25,6 +25,10 @@ def Backend.name : Backend → String
 def OpKind.name : OpKind → String
   | .mul => "mul"
 
+/-- The manifest entry's constants, read from the validated parameters. -/
+def RepParams.consts {p : ℕ} : (rep : Rep) → RepParams rep p → List (String × Nat)
+  | .monty, ⟨mu, _⟩ => [("mu", mu)]
+
 namespace Manifest
 
 def formatName : String := "sfg-manifest"
@@ -70,7 +74,7 @@ def entryJson (e : CertEntry) (irDigest : String) : Json :=
     ("rep", e.rep.name),
     ("backend", e.backend.name),
     ("modulus", hexNat e.p),
-    ("consts", .arr (e.cert.consts.map constJson).toArray),
+    ("consts", .arr ((RepParams.consts e.rep e.cert.params).map constJson).toArray),
     ("cert", e.declName.toString),
     ("ir", irPath e),
     ("irDigest", irDigest)]

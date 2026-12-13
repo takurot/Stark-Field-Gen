@@ -7,9 +7,12 @@ import StarkFieldGen.Ops.MontyMul
 
 A `VerifiedOp p rep backend op` bundles a program with a proof of
 `Required p rep backend op prog`, so it can only be built for the statement its indices fix
-(SPEC §4.3). `allCerts` lists every certificate the manifest exports. Its entries are built by
-`cert% c`, which records the resolved name of the constant `c` next to its value, so the
-declaration name in the manifest is the one `axiomcheck` audits.
+(SPEC §4.3). It also carries `RepParams rep p`, which constrains `p` and supplies the
+constants the manifest records.
+
+`allCerts` lists every certificate the manifest exports. Its entries are built by `cert% c`,
+which records the resolved name of the constant `c` next to its value, so the declaration name
+in the manifest is the one `axiomcheck` audits.
 -/
 
 namespace StarkFieldGen
@@ -17,8 +20,8 @@ namespace StarkFieldGen
 open IR Monty
 
 structure VerifiedOp (p : ℕ) (rep : Rep) (backend : Backend) (op : OpKind) where
-  /-- Named constants of the program, such as `mu`. Recorded in the manifest. -/
-  consts : List (String × ℕ)
+  /-- The manifest records these as the entry's constants. -/
+  params : RepParams rep p
   prog : Program
   spec : Required p rep backend op prog
 
@@ -45,7 +48,7 @@ namespace BabyBear
 theorem mulProg_sig : (mulProg p mu).sig? = some ([.u32, .u32], [.u32]) := by decide
 
 def mulCert : VerifiedOp p .monty .scalar .mul where
-  consts := [("mu", mu)]
+  params := ⟨mu, params⟩
   prog := mulProg p mu
   spec := ⟨mulProg_wellTyped, mulProg_sig, fun a b ha hb => by
     obtain ⟨c, hc, hV⟩ := mulProg_mem_V ha hb

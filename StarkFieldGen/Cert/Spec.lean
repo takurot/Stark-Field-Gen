@@ -28,6 +28,12 @@ inductive Rep where
   | monty
   deriving DecidableEq, Repr
 
+/-- Validated parameters of a representation. A certificate carries them, so its modulus meets the
+side conditions of its representation. For Montgomery these rule out a degenerate `p` such as
+`0`, for which `V p` is empty and `Required` would hold vacuously. -/
+abbrev RepParams : Rep → ℕ → Type
+  | .monty, p => {mu : ℕ // Monty.Params p mu}
+
 inductive Backend where
   | scalar
   deriving DecidableEq, Repr

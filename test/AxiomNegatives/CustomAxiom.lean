@@ -11,7 +11,7 @@ open StarkFieldGen IR BabyBear
 
 axiom mulSpec : Required p .monty .scalar .mul (mulProg p mu)
 
-def axiomCert : VerifiedOp p .monty .scalar .mul := ⟨[], mulProg p mu, mulSpec⟩
+def axiomCert : VerifiedOp p .monty .scalar .mul := ⟨mulCert.params, mulProg p mu, mulSpec⟩
 
 def certs : List CertEntry := [cert% axiomCert]
 
