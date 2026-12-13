@@ -46,3 +46,13 @@ stark-field-gen audit    --crate ./verified-babybear --config <trusted.toml> --g
 | Phase 4 (v1.0) | 31-bit custom primes, audit action for GitHub Actions |
 
 See §9 of [docs/SPEC.md](docs/SPEC.md) for details.
+
+## Development
+
+```sh
+lake exe cache get   # download prebuilt Mathlib instead of building it
+lake build
+cargo test --workspace --locked
+```
+
+Toolchains are pinned in `lean-toolchain` (Lean 4 v4.34.1, Mathlib v4.34.1 in `lake-manifest.json`) and `rust-toolchain.toml` (Rust 1.99.0).
