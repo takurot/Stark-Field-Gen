@@ -45,6 +45,9 @@ expect_failure AxiomNegatives.Forbidden \
 expect_failure AxiomNegatives.Registry \
   '[registry] AxiomNegatives.Registry.certs: the entry for `StarkFieldGen.BabyBear.mulCert` records another name'
 
+expect_failure AxiomNegatives.RegistrySwap \
+  '[registry] AxiomNegatives.RegistrySwap.certs: is @[implemented_by]'
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures axiom negative check(s) failed"
   exit 1

@@ -84,7 +84,7 @@ Further choices:
 | `[module]` | Every `.lean` file under `StarkFieldGen/` | A file whose module no root imports |
 | `[decl]` | Every declaration of an audited module, theorems and definitions alike | An axiom outside `propext`, `Classical.choice`, `Quot.sound`, including `sorryAx` |
 | `[cert]` | Every certificate in `allCerts`, with its transitive dependencies | The same axioms, and any reachable audited constant that is `unsafe`, `partial`, `opaque`, `@[implemented_by]`, or `@[extern]` |
-| `[registry]` | The entries of `allCerts` | An entry not built by `cert% c` for a constant `c` |
+| `[registry]` | `allCerts` and everything it reaches outside the certificates, such as `CertEntry` and the indices | An entry not built by `cert% c` for a constant `c`, and the attributes `[cert]` rejects |
 
 Choices:
 
@@ -93,10 +93,11 @@ Choices:
 - Two modules defining `main` cannot share one environment, so the checker's `main` is in `AxiomCheck.lean` at the repository root and `StarkFieldGen/Audit/Axioms.lean` can be imported next to the `manifest` root.
 - The attribute walk stops at trusted constants. Imports form a DAG, so a trusted constant cannot refer to an audited one. Trusted constants such as `Nat.add` are `@[extern]` and are part of the Lean runtime we already trust.
 - The manifest serializes `cert.prog` with compiled code. Every flagged attribute is a way for compiled code to differ from the term the kernel checked. A `partial def` is an `opaque` constant whose code comes from an `_unsafe_rec` definition, so the walk flags `opaque` in general.
+- The manifest iterates the compiled value of `allCerts`, while `[registry]` parses its kernel body. An `@[implemented_by]` on the registry would make the manifest export a list the checker never saw, so the attribute walk also starts at the registry. CI also checks that the BabyBear manifest has exactly one entry, `StarkFieldGen.BabyBear.mulCert` with modulus `0x78000001`.
 - Axioms are recomputed from kernel terms with a cache shared across all declarations. The checker does not trust the axiom summaries stored in `.olean` files and does not load environment extensions, which keeps memory low.
 - `StarkFieldGen/Check/Axioms.lean` keeps `#guard_msgs` pins on the headline theorems and on `BabyBear.mulCert`, so `lake build` fails early. `axiomcheck` is the exhaustive gate.
 
-`scripts/check-axiom-negatives.sh` runs the checker on the library, which must pass, and on four modules under `test/AxiomNegatives/`, which are not part of the library. Each must fail with the listed violations:
+`scripts/check-axiom-negatives.sh` runs the checker on the library, which must pass, and on five modules under `test/AxiomNegatives/`, which are not part of the library. Each must fail with the listed violations:
 
 | Module | Contents | Expected report |
 | --- | --- | --- |
@@ -104,3 +105,4 @@ Choices:
 | `CustomAxiom` | A certificate proved by a custom axiom, and an unrelated theorem using another custom axiom | `[cert]` for the first axiom, `[decl]` for the second |
 | `Forbidden` | Certificates whose programs reach a `partial def`, an `@[implemented_by]` swap, and an `@[extern]` | One `[cert]` line per attribute |
 | `Registry` | A hand-built registry entry whose name is not the certificate it holds | `[registry]` |
+| `RegistrySwap` | A registry whose kernel value holds `BabyBear.mulCert` and whose `@[implemented_by]` value is empty | `[registry]` for the attribute |

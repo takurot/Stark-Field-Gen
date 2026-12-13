@@ -23,7 +23,10 @@ together with `MODULE` if given, and reads the certificate registry `REGISTRY` (
   audited module that is `unsafe`, `partial`, `opaque`, `@[implemented_by]`, or `@[extern]`.
   The manifest serializes certificates with compiled code, and these are the ways compiled code
   can differ from the definition the kernel checked;
-* `[registry]`: an entry of the registry was not built by `cert% c`.
+* `[registry]`: an entry of the registry was not built by `cert% c`, or the registry, or a
+  constant it reaches outside the certificates, is one of those constants. The manifest iterates
+  the compiled registry, so a swapped registry would export certificates other than the audited
+  ones.
 
 Axioms are recomputed from the kernel terms, not read from the summaries stored in `.olean`
 files. `StarkFieldGen/Check/Axioms.lean` pins the axioms of the headline theorems at build time;
@@ -126,9 +129,12 @@ def axiomViolations (scope : String) (env : Environment) (decls : Array Name) :
     let bad := (← axiomsOf env c).toList.filter (!allowedAxioms.contains ·)
     return out ++ bad.toArray.map fun ax => ⟨scope, c, s!"depends on axiom `{ax}`"⟩
 
-def certViolations (env : Environment) (cert : Name) : Array Violation :=
-  let ((), (_, found)) := (mismatches env cert).run ({}, #[])
-  found.map fun (c, why) => ⟨"cert", cert, s!"reaches `{c}`, which is {why}"⟩
+/-- The constants `mismatches` finds from `root`, skipping those in `seen`. -/
+def walkViolations (scope : String) (env : Environment) (root : Name) (seen : NameSet := {}) :
+    Array Violation :=
+  let ((), (_, found)) := (mismatches env root).run (seen, #[])
+  found.map fun (c, why) =>
+    ⟨scope, root, if c == root then s!"is {why}" else s!"reaches `{c}`, which is {why}"⟩
 
 /-- The library and the roots of the `manifest` and `axiomcheck` executables. -/
 def defaultRoots : Array Name :=
@@ -158,8 +164,11 @@ def run (extraRoots : Array Name) (registry : Name) : IO UInt32 := do
   let check : StateM (NameMap NameSet) (Array Violation) := do
     let declViolations ← axiomViolations "decl" env decls
     let certAxiomViolations ← axiomViolations "cert" env certs
+    -- Each certificate is walked under its own name, so the registry walk skips them and covers
+    -- the registry value, `CertEntry`, and the indices.
+    let registryWalk := walkViolations "registry" env registry (certs.foldl (·.insert ·) {})
     return moduleViolations ++ registryViolations ++ declViolations ++ certAxiomViolations ++
-      certs.flatMap (certViolations env)
+      certs.flatMap (walkViolations "cert" env ·) ++ registryWalk
   let violations := (check.run {}).1
   for v in violations do
     IO.eprintln s!"FAIL [{v.scope}] {v.decl}: {v.detail}"
