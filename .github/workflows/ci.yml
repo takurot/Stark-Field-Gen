@@ -27,6 +27,9 @@ jobs:
           out/manifest.json
       - name: Axiom check rejects the negative cases
         run: scripts/check-axiom-negatives.sh
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Proof to tested crate
+        run: scripts/pipeline.sh
 
   rust:
     runs-on: ubuntu-latest

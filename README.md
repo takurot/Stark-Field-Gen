@@ -53,6 +53,9 @@ See §9 of [docs/SPEC.md](docs/SPEC.md) for details.
 lake exe cache get   # download prebuilt Mathlib instead of building it
 lake build
 cargo test --workspace --locked
+scripts/pipeline.sh  # proofs, manifest, generated crate in target/generated/, its tests
 ```
+
+In Phase 0, `stark-field-gen generate` trusts the provenance of the manifest it reads. `scripts/pipeline.sh` is the supported path, because it builds and audits the proofs before it writes the manifest. See "Collation" in [docs/SIMDIR.md](docs/SIMDIR.md).
 
 Toolchains are pinned in `lean-toolchain` (Lean 4 v4.34.1, Mathlib v4.34.1 in `lake-manifest.json`) and `rust-toolchain.toml` (Rust 1.99.0).
