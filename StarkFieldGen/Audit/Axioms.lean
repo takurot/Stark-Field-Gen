@@ -3,15 +3,19 @@ import Lean.Compiler.ImplementedByAttr
 import Lean.Compiler.ExternAttr
 import Lean.Compiler.Old
 import StarkFieldGen.Cert.VerifiedOp
+import StarkFieldGen.Cert.Inputs
 
 /-!
-# `lake exe axiomcheck [MODULE REGISTRY]`
+# The axiom and attribute gate
 
-The axiom and attribute gate of SPEC §4.2 and §4.3. It imports `MODULE` (default
-`StarkFieldGen`) and reads the certificate registry `REGISTRY` (default
+`lake exe axiomcheck [MODULE REGISTRY]` is the gate of SPEC §4.2 and §4.3. It imports the roots
+`StarkFieldGen`, `StarkFieldGen.Cert.Manifest` (the `manifest` executable), and this module,
+together with `MODULE` if given, and reads the certificate registry `REGISTRY` (default
 `StarkFieldGen.allCerts`). Modules outside the toolchain and the packages pinned by
 `lake-manifest.json` are *audited*. It fails, naming the declaration, when
 
+* `[module]`: a `.lean` file under `StarkFieldGen/` is not imported by any root, so it would be
+  hashed into `inputsDigest` without being audited;
 * `[decl]`: a declaration of an audited module depends on an axiom other than `propext`,
   `Classical.choice`, and `Quot.sound`. This covers every public theorem and every other
   declaration of the library;
@@ -23,7 +27,10 @@ The axiom and attribute gate of SPEC §4.2 and §4.3. It imports `MODULE` (defau
 
 Axioms are recomputed from the kernel terms, not read from the summaries stored in `.olean`
 files. `StarkFieldGen/Check/Axioms.lean` pins the axioms of the headline theorems at build time;
-this executable is the exhaustive check.
+this executable is the exhaustive check. Its `main` is in `AxiomCheck.lean`, outside
+`StarkFieldGen/`, because importing this module next to the `manifest` root would otherwise put
+two `main`s in one environment. Run it from the repository root after `lake build`, which builds
+every root.
 -/
 
 namespace StarkFieldGen.Audit
@@ -123,9 +130,25 @@ def certViolations (env : Environment) (cert : Name) : Array Violation :=
   let ((), (_, found)) := (mismatches env cert).run ({}, #[])
   found.map fun (c, why) => ⟨"cert", cert, s!"reaches `{c}`, which is {why}"⟩
 
-def run (module registry : Name) : IO UInt32 := do
+/-- The library and the roots of the `manifest` and `axiomcheck` executables. -/
+def defaultRoots : Array Name :=
+  #[`StarkFieldGen, `StarkFieldGen.Cert.Manifest, `StarkFieldGen.Audit.Axioms]
+
+/-- The module that the repository-relative `.lean` file `path` defines. -/
+def moduleOf (path : String) : Name :=
+  ((path : System.FilePath).withExtension "").components.foldl .str .anonymous
+
+/-- Project modules that no root imports. They are hashed into `inputsDigest`, so each must be
+audited. -/
+def unauditedModules (env : Environment) : IO (Array Violation) := do
+  let modules := (← Inputs.paths).filter (·.endsWith ".lean") |>.map moduleOf
+  return modules.filter (!env.header.moduleNames.contains ·) |>.map
+    (Violation.mk "module" · "is not imported by any root, so it is not audited")
+
+def run (extraRoots : Array Name) (registry : Name) : IO UInt32 := do
   initSearchPath (← findSysroot)
-  let env ← importModules #[{ module }] {}
+  let env ← importModules ((defaultRoots ++ extraRoots).map ({ module := · })) {}
+  let moduleViolations ← unauditedModules env
   let audited := (List.range env.header.moduleNames.size).filter fun i =>
     isAuditedModule env.header.moduleNames[i]!
   let decls := audited.toArray.flatMap (env.header.moduleData[·]!.constNames)
@@ -135,7 +158,7 @@ def run (module registry : Name) : IO UInt32 := do
   let check : StateM (NameMap NameSet) (Array Violation) := do
     let declViolations ← axiomViolations "decl" env decls
     let certAxiomViolations ← axiomViolations "cert" env certs
-    return registryViolations ++ declViolations ++ certAxiomViolations ++
+    return moduleViolations ++ registryViolations ++ declViolations ++ certAxiomViolations ++
       certs.flatMap (certViolations env)
   let violations := (check.run {}).1
   for v in violations do
@@ -148,11 +171,11 @@ def run (module registry : Name) : IO UInt32 := do
   IO.eprintln s!"axiomcheck: {violations.size} violation(s), {summary}"
   return 1
 
-end StarkFieldGen.Audit
-
 def main : List String → IO UInt32
-  | [] => StarkFieldGen.Audit.run `StarkFieldGen ``StarkFieldGen.allCerts
-  | [module, registry] => StarkFieldGen.Audit.run module.toName registry.toName
+  | [] => run #[] ``StarkFieldGen.allCerts
+  | [module, registry] => run #[module.toName] registry.toName
   | _ => do
     IO.eprintln "usage: lake exe axiomcheck [MODULE REGISTRY]"
     return 2
+
+end StarkFieldGen.Audit

@@ -49,7 +49,7 @@ No `native_decide`, `bv_decide`, or `decide` on large values.
 | `StarkFieldGen/Field/Monty.lean`, `Field/BabyBear.lean` | P0-03 |
 | `StarkFieldGen/Ops/MontyMul.lean` | P0-04 |
 | `StarkFieldGen/Cert/*.lean`, `Main` for `lake exe manifest` | P0-05 |
-| `StarkFieldGen/Audit/Axioms.lean` | P0-06 |
+| `StarkFieldGen/Audit/Axioms.lean`, `AxiomCheck.lean` | P0-06 |
 | `generator/src/{ir,print}.rs` | P0-07 |
 
 Imports stay minimal (`Mathlib.Data.ZMod.Basic`, `Mathlib.NumberTheory.LucasPrimality`, `Mathlib.Data.Nat.ModEq`), never `import Mathlib`, to keep memory low on 8 GiB machines.
@@ -77,10 +77,11 @@ Further choices:
 
 ## Axiom and attribute audit (P0-06)
 
-`lake exe axiomcheck` (`StarkFieldGen/Audit/Axioms.lean`) imports the library and reports three kinds of violation. A module is *audited* unless its root is the toolchain (`Init`, `Std`, `Lean`, `Lake`) or a package pinned by `lake-manifest.json`. Those are in the TCB (SPEC §4.2). A new dependency is audited until someone adds it to the trusted list.
+`lake exe axiomcheck` (`StarkFieldGen/Audit/Axioms.lean`) imports three roots, the library `StarkFieldGen`, the `manifest` root `StarkFieldGen.Cert.Manifest`, and its own module, and reports four kinds of violation. A module is *audited* unless its root is the toolchain (`Init`, `Std`, `Lean`, `Lake`) or a package pinned by `lake-manifest.json`. Those are in the TCB (SPEC §4.2). A new dependency is audited until someone adds it to the trusted list.
 
 | Scope | Checked declarations | Fails on |
 | --- | --- | --- |
+| `[module]` | Every `.lean` file under `StarkFieldGen/` | A file whose module no root imports |
 | `[decl]` | Every declaration of an audited module, theorems and definitions alike | An axiom outside `propext`, `Classical.choice`, `Quot.sound`, including `sorryAx` |
 | `[cert]` | Every certificate in `allCerts`, with its transitive dependencies | The same axioms, and any reachable audited constant that is `unsafe`, `partial`, `opaque`, `@[implemented_by]`, or `@[extern]` |
 | `[registry]` | The entries of `allCerts` | An entry not built by `cert% c` for a constant `c` |
@@ -88,6 +89,8 @@ Further choices:
 Choices:
 
 - `[decl]` covers all declarations rather than only public theorems. A `sorry` in an unused definition would otherwise pass.
+- The `manifest` root is audited because it is the code that turns certificates into IR files, and `[module]` makes sure no project file escapes the roots. It reads the same file list as `inputsDigest` (`StarkFieldGen/Cert/Inputs.lean`), so every Lean file hashed into a manifest is audited. The library target builds every module under `StarkFieldGen/` (`globs` in `lakefile.toml`), so `lake build` produces the `.olean` files the checker imports.
+- Two modules defining `main` cannot share one environment, so the checker's `main` is in `AxiomCheck.lean` at the repository root and `StarkFieldGen/Audit/Axioms.lean` can be imported next to the `manifest` root.
 - The attribute walk stops at trusted constants. Imports form a DAG, so a trusted constant cannot refer to an audited one. Trusted constants such as `Nat.add` are `@[extern]` and are part of the Lean runtime we already trust.
 - The manifest serializes `cert.prog` with compiled code. Every flagged attribute is a way for compiled code to differ from the term the kernel checked. A `partial def` is an `opaque` constant whose code comes from an `_unsafe_rec` definition, so the walk flags `opaque` in general.
 - Axioms are recomputed from kernel terms with a cache shared across all declarations. The checker does not trust the axiom summaries stored in `.olean` files and does not load environment extensions, which keeps memory low.

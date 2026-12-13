@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# axiomcheck imports the roots from their .olean files, so they must be current.
+lake build
 lake exe axiomcheck
 
 failures=0
