@@ -99,6 +99,7 @@ For example, the instruction `r8: u64 = shr64 r6 32` is `{"args":[{"reg":6}],"op
 | `irFormat` | string | Format of the IR files, `"simdir"` |
 | `irVersion` | number | Version of the IR files, `1` |
 | `generatorRev` | string | `SFG_GENERATOR_REV` if it is set and non-empty, else the output of `git rev-parse HEAD` |
+| `inputsFormat` | number | `2`, the version of the `inputsDigest` recipe below |
 | `inputsDigest` | string | Hash of the verification inputs, defined below |
 | `entries` | array of entries | One entry per certificate in `allCerts`, in registry order |
 
@@ -115,10 +116,19 @@ For example, the instruction `r8: u64 = shr64 r6 32` is `{"args":[{"reg":6}],"op
 
 No two entries share `op`, `rep`, `backend`, and `modulus`. `manifest` exits with an error rather than write such a manifest.
 
-The verification inputs are `lean-toolchain`, `lake-manifest.json`, `lakefile.toml`, `StarkFieldGen.lean`, every `.lean` file under `StarkFieldGen/`, and the configuration. Phase 0 has no configuration file, so the configuration is the empty byte string. `inputsDigest` is the SHA-256 of the lines `sha256sum` prints for the files, in bytewise path order, followed by the line `<sha256 of the configuration>  <config>`. This shell command reproduces it from the repository root:
+The verification inputs are `lean-toolchain`, `lake-manifest.json`, `lakefile.toml`, `StarkFieldGen.lean`, every `.lean` file under `StarkFieldGen/` at any depth, and the configuration. Paths are relative to the repository root and separated by `/`. A symlink among the input files, or a symlinked directory under `StarkFieldGen/`, is an error rather than followed, so the digest covers exactly the bytes in the tree. Phase 0 has no configuration file, so the configuration is the empty byte string.
+
+`inputsDigest` (recipe version 2) is the lowercase hex SHA-256 of the concatenation of these records:
+
+1. One record per input file, in bytewise order of the paths: the lowercase hex SHA-256 of the file's content (64 characters), then the path, then one NUL byte.
+2. One record for the configuration: the lowercase hex SHA-256 of the configuration bytes, then `<config>`, then one NUL byte.
+
+`manifest` computes the digest and runs every check before it writes any file, so a failure writes nothing. The Lean code is `StarkFieldGen/Cert/Inputs.lean`. This bash command reproduces the digest from the repository root:
 
 ```sh
-{ sha256sum $(printf '%s\n' lean-toolchain lake-manifest.json lakefile.toml StarkFieldGen.lean \
-      $(find StarkFieldGen -name '*.lean') | LC_ALL=C sort)
-  printf '%s  <config>\n' "$(printf '' | sha256sum | cut -d' ' -f1)"; } | sha256sum
+{ for f in $(printf '%s\n' lean-toolchain lake-manifest.json lakefile.toml StarkFieldGen.lean \
+      $(find StarkFieldGen -name '*.lean') | LC_ALL=C sort); do
+    printf '%s%s\0' "$(sha256sum < "$f" | cut -c1-64)" "$f"
+  done
+  printf '%s<config>\0' "$(printf '' | sha256sum | cut -c1-64)"; } | sha256sum | cut -c1-64
 ```
