@@ -15,3 +15,12 @@ name = "StarkFieldGen"
 [[lean_exe]]
 name = "manifest"
 root = "StarkFieldGen.Cert.Manifest"
+
+[[lean_exe]]
+name = "axiomcheck"
+root = "StarkFieldGen.Audit.Axioms"
+
+[[lean_lib]]
+name = "AxiomNegatives"
+srcDir = "test"
+globs = ["AxiomNegatives.*"]

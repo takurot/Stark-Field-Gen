@@ -5,7 +5,9 @@ import StarkFieldGen.Cert.VerifiedOp
 
 The build fails if the axioms of a pinned theorem change. SPEC §4.2 allows only `propext`,
 `Classical.choice`, and `Quot.sound`, so an unfinished proof or a `native_decide` shows up here as
-a build error.
+a build error. These pins are the fast check. `lake exe axiomcheck`
+(`StarkFieldGen/Audit/Axioms.lean`) is the exhaustive one, over every declaration and every
+registered certificate.
 -/
 
 /-- info: 'StarkFieldGen.BabyBear.mulProg_mem_V' depends on axioms: [propext, Classical.choice, Quot.sound] -/

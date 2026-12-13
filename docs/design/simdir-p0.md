@@ -72,3 +72,30 @@ Further choices:
 - `Required` contains `wellTyped prog = true` and the checked signature `prog.sig? = some ([.u32, .u32], [.u32])` besides the value statements. Without the signature, a program that appends `zext32_64` to the correct result would satisfy the value statements, because `eval` returns `Nat`s. Theorem 3 (exactness) is not part of `Required`. It stays in separate public lemmas.
 - `cert% c` builds a registry entry from the constant `c`, storing `c`'s resolved name next to its value, so the manifest's `cert` field names the constant whose value it exports.
 - The manifest executable links the certificates natively, so building it compiles the C code of every imported Mathlib module once (about 1,800 files, cached in `.lake/build`).
+
+## Axiom and attribute audit (P0-06)
+
+`lake exe axiomcheck` (`StarkFieldGen/Audit/Axioms.lean`) imports the library and reports three kinds of violation. A module is *audited* unless its root is the toolchain (`Init`, `Std`, `Lean`, `Lake`) or a package pinned by `lake-manifest.json`. Those are in the TCB (SPEC §4.2). A new dependency is audited until someone adds it to the trusted list.
+
+| Scope | Checked declarations | Fails on |
+| --- | --- | --- |
+| `[decl]` | Every declaration of an audited module, theorems and definitions alike | An axiom outside `propext`, `Classical.choice`, `Quot.sound`, including `sorryAx` |
+| `[cert]` | Every certificate in `allCerts`, with its transitive dependencies | The same axioms, and any reachable audited constant that is `unsafe`, `partial`, `opaque`, `@[implemented_by]`, or `@[extern]` |
+| `[registry]` | The entries of `allCerts` | An entry not built by `cert% c` for a constant `c` |
+
+Choices:
+
+- `[decl]` covers all declarations rather than only public theorems. A `sorry` in an unused definition would otherwise pass.
+- The attribute walk stops at trusted constants. Imports form a DAG, so a trusted constant cannot refer to an audited one. Trusted constants such as `Nat.add` are `@[extern]` and are part of the Lean runtime we already trust.
+- The manifest serializes `cert.prog` with compiled code. Every flagged attribute is a way for compiled code to differ from the term the kernel checked. A `partial def` is an `opaque` constant whose code comes from an `_unsafe_rec` definition, so the walk flags `opaque` in general.
+- Axioms are recomputed from kernel terms with a cache shared across all declarations. The checker does not trust the axiom summaries stored in `.olean` files and does not load environment extensions, which keeps memory low.
+- `StarkFieldGen/Check/Axioms.lean` keeps `#guard_msgs` pins on the headline theorems and on `BabyBear.mulCert`, so `lake build` fails early. `axiomcheck` is the exhaustive gate.
+
+`scripts/check-axiom-negatives.sh` runs the checker on the library, which must pass, and on four modules under `test/AxiomNegatives/`, which are not part of the library. Each must fail with the listed violations:
+
+| Module | Contents | Expected report |
+| --- | --- | --- |
+| `Sorry` | A certificate whose proof reaches `sorry` through a lemma | `[cert]` with `sorryAx` |
+| `CustomAxiom` | A certificate proved by a custom axiom, and an unrelated theorem using another custom axiom | `[cert]` for the first axiom, `[decl]` for the second |
+| `Forbidden` | Certificates whose programs reach a `partial def`, an `@[implemented_by]` swap, and an `@[extern]` | One `[cert]` line per attribute |
+| `Registry` | A hand-built registry entry whose name is not the certificate it holds | `[registry]` |
