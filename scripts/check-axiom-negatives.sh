@@ -48,6 +48,10 @@ expect_failure AxiomNegatives.Registry \
 expect_failure AxiomNegatives.RegistrySwap \
   '[registry] AxiomNegatives.RegistrySwap.certs: is @[implemented_by]'
 
+expect_failure AxiomNegatives.CSimp \
+  '[decl] AxiomNegatives.CSimp.globalProg_eq: states `@AxiomNegatives.CSimp.globalProg = @AxiomNegatives.CSimp.aliasProg`, which `@[csimp]` can use to redirect compiled code' \
+  '[decl] AxiomNegatives.CSimp.localProg_eq: states `@AxiomNegatives.CSimp.localProg = @AxiomNegatives.CSimp.aliasProg`, which `@[csimp]` can use to redirect compiled code'
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures axiom negative check(s) failed"
   exit 1

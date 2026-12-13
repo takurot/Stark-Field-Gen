@@ -17,8 +17,8 @@ together with `MODULE` if given, and reads the certificate registry `REGISTRY` (
 * `[module]`: a `.lean` file under `StarkFieldGen/` is not imported by any root, so it would be
   hashed into `inputsDigest` without being audited;
 * `[decl]`: a declaration of an audited module depends on an axiom other than `propext`,
-  `Classical.choice`, and `Quot.sound`. This covers every public theorem and every other
-  declaration of the library;
+  `Classical.choice`, and `Quot.sound`, or states `@f = @g`. This covers every public theorem
+  and every other declaration of the library;
 * `[cert]`: a registered certificate depends on such an axiom, or reaches a constant of an
   audited module that is `unsafe`, `partial`, `opaque`, `@[implemented_by]`, or `@[extern]`.
   The manifest serializes certificates with compiled code, and these are the ways compiled code
@@ -27,6 +27,11 @@ together with `MODULE` if given, and reads the certificate registry `REGISTRY` (
   constant it reaches outside the certificates, is one of those constants. The manifest iterates
   the compiled registry, so a swapped registry would export certificates other than the audited
   ones.
+
+`@f = @g` is the only statement `@[csimp]` accepts. Such a lemma makes compiled code call `g`
+where the kernel term has `f`, so it could reach an `@[implemented_by]` constant that no walk
+sees. The gate rejects the statement rather than the attribute because `attribute [local csimp]`
+leaves no trace in the `.olean`.
 
 Axioms are recomputed from the kernel terms, not read from the summaries stored in `.olean`
 files. `StarkFieldGen/Check/Axioms.lean` pins the axioms of the headline theorems at build time;
@@ -136,6 +141,12 @@ def walkViolations (scope : String) (env : Environment) (root : Name) (seen : Na
   found.map fun (c, why) =>
     ⟨scope, root, if c == root then s!"is {why}" else s!"reaches `{c}`, which is {why}"⟩
 
+/-- Declarations stating `@f = @g` for constants `f` and `g`, the form `@[csimp]` accepts. -/
+def csimpViolations (env : Environment) (decls : Array Name) : Array Violation :=
+  decls.filterMap fun c => do
+    let (_, .const f _, .const g _) ← (← env.find? c).type.eq? | none
+    return ⟨"decl", c, s!"states `@{f} = @{g}`, which `@[csimp]` can use to redirect compiled code"⟩
+
 /-- The library and the roots of the `manifest` and `axiomcheck` executables. -/
 def defaultRoots : Array Name :=
   #[`StarkFieldGen, `StarkFieldGen.Cert.Manifest, `StarkFieldGen.Audit.Axioms]
@@ -167,7 +178,8 @@ def run (extraRoots : Array Name) (registry : Name) : IO UInt32 := do
     -- Each certificate is walked under its own name, so the registry walk skips them and covers
     -- the registry value, `CertEntry`, and the indices.
     let registryWalk := walkViolations "registry" env registry (certs.foldl (·.insert ·) {})
-    return moduleViolations ++ registryViolations ++ declViolations ++ certAxiomViolations ++
+    return moduleViolations ++ registryViolations ++ declViolations ++
+      csimpViolations env decls ++ certAxiomViolations ++
       certs.flatMap (walkViolations "cert" env ·) ++ registryWalk
   let violations := (check.run {}).1
   for v in violations do
