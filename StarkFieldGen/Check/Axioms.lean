@@ -1,4 +1,4 @@
-import StarkFieldGen.Ops.MontyMul
+import StarkFieldGen.Cert.VerifiedOp
 
 /-!
 # Axiom pins
@@ -23,3 +23,7 @@ a build error.
 /-- info: 'StarkFieldGen.BabyBear.mulProg_wellTyped' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms StarkFieldGen.BabyBear.mulProg_wellTyped
+
+/-- info: 'StarkFieldGen.BabyBear.mulCert' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms StarkFieldGen.BabyBear.mulCert

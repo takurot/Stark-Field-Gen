@@ -1,0 +1,46 @@
+import StarkFieldGen.IR.Semantics
+import StarkFieldGen.IR.Check
+import StarkFieldGen.Field.Monty
+
+/-!
+# Required statements for certificates
+
+`Required p rep backend op prog` is the statement a certificate must prove about `prog`
+(SPEC §4.3). It is fixed here per operation kind, so a certificate cannot weaken it. The only
+hypotheses are `V p` membership of the inputs (SPEC §4.1).
+
+Besides the value statements, `Required` fixes the checked signature of `prog`. Otherwise a
+program that appends `zext32_64` to the correct result and returns a `u64` would satisfy the
+value statements, because `eval` returns plain `Nat`s.
+-/
+
+namespace StarkFieldGen
+
+open IR Monty
+
+/-- Checked input and output types of `prog`, or `none` if it is ill-typed. -/
+def IR.Program.sig? (prog : Program) : Option (List Ty × List Ty) := do
+  let ctx ← checkBody prog.inputs prog.body
+  let outs ← prog.outputs.mapM (ctx[·]?)
+  pure (prog.inputs, outs)
+
+inductive Rep where
+  | monty
+  deriving DecidableEq, Repr
+
+inductive Backend where
+  | scalar
+  deriving DecidableEq, Repr
+
+inductive OpKind where
+  | mul
+  deriving DecidableEq, Repr
+
+def Required (p : ℕ) : Rep → Backend → OpKind → Program → Prop
+  | .monty, .scalar, .mul, prog =>
+    wellTyped prog = true ∧
+    prog.sig? = some ([.u32, .u32], [.u32]) ∧
+    ∀ a b, a ∈ V p → b ∈ V p →
+      ∃ c, eval prog [a, b] = some [c] ∧ c ∈ V p ∧ interp p c = interp p a * interp p b
+
+end StarkFieldGen

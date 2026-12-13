@@ -53,3 +53,22 @@ No `native_decide`, `bv_decide`, or `decide` on large values.
 | `generator/src/{ir,print}.rs` | P0-07 |
 
 Imports stay minimal (`Mathlib.Data.ZMod.Basic`, `Mathlib.NumberTheory.LucasPrimality`, `Mathlib.Data.Nat.ModEq`), never `import Mathlib`, to keep memory low on 8 GiB machines.
+
+## Serialization format decision (P0-05)
+
+PLAN P0-05 leaves the choice between JSON and S-expressions to this task. We chose JSON, printed by `Lean.Json.compress`. The schema is in [SIMDIR.md](../SIMDIR.md#json-format).
+
+| Criterion | JSON | S-expression |
+| --- | --- | --- |
+| Lean printer | `Lean.Json` ships with the toolchain. `compress` prints sorted keys without whitespace, so canonical bytes need no extra code | No printer in core. We would write one and define the canonical spacing and atom quoting ourselves |
+| Rust reader (P0-07) | `serde_json` with derived types | A hand-written parser or an extra crate |
+| Large integers | Some parsers read numbers as doubles, so immediates and the modulus are hex strings | No precision issue |
+| Schema evolution | Named fields, so a new field does not shift positions | Positional, so additions need care |
+
+Further choices:
+
+- Each `Op` constructor is an object tagged by `"kind"` with the constructor's parameters as fields. The JSON mirrors the Lean syntax, and the Rust side can derive the matching enum.
+- The IR file holds only the program. The manifest entry holds the modulus, constants, certificate name, and the digest of the IR file's bytes. The printer hashes the bytes it reads and never re-serializes them.
+- `Required` contains `wellTyped prog = true` and the checked signature `prog.sig? = some ([.u32, .u32], [.u32])` besides the value statements. Without the signature, a program that appends `zext32_64` to the correct result would satisfy the value statements, because `eval` returns `Nat`s. Theorem 3 (exactness) is not part of `Required`. It stays in separate public lemmas.
+- `cert% c` builds a registry entry from the constant `c`, storing `c`'s resolved name next to its value, so the manifest's `cert` field names the constant whose value it exports.
+- The manifest executable links the certificates natively, so building it compiles the C code of every imported Mathlib module once (about 1,800 files, cached in `.lake/build`).

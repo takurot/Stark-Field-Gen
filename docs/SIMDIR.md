@@ -57,3 +57,68 @@ For `mul_wide`, both operands are below `2^32`, so the product is below `2^64` a
 - An operand names an undefined register or an operation gets the wrong number of operands. A well-typed program never hits this case.
 
 The Rust templates are chosen so that, on a well-typed program with inputs that fit, the printed Rust function returns the same values as `eval`. The printer is outside the proof (SPEC §4.2), so snapshot tests and the differential tests of SPEC §7 check this correspondence.
+
+## JSON format
+
+`lake exe manifest <outdir>` writes one IR file per certificate to `<outdir>/ir/` and an index of them to `<outdir>/manifest.json`. The IR format is `"simdir"`, version `1`. Any change to the schema, or to the bytes printed for an existing program, increments the version.
+
+Both files are printed by `Lean.Json.compress`. The output has no whitespace and no trailing newline, and object keys appear in sorted order (`Lean.Json` stores objects in a `TreeMap`). The bytes on disk are the canonical form, and a digest is the lowercase hex SHA-256 of exactly those bytes. The Lean encoder is `StarkFieldGen/Cert/Json.lean`.
+
+Numbers that can exceed `2^53` are written as strings, because some JSON parsers read numbers as doubles. Such a string is lowercase hex with a `0x` prefix and no leading zeros, for example `"0x78000001"` and `"0x0"`. Register indices, widths, and shift amounts stay plain numbers.
+
+### IR file
+
+| Field | Type | Contents |
+| --- | --- | --- |
+| `format` | string | `"simdir"` |
+| `version` | number | `1` |
+| `inputs` | array of types | Input types in register order |
+| `body` | array of instructions | Instructions in order. Instruction `j` writes register `len(inputs) + j` |
+| `outputs` | array of numbers | Registers returned, in order |
+
+A type is `"bool"`, `"u32"`, or `"u64"`. An instruction is `{"op": <op>, "args": [<operand>, ...]}`. An operand is `{"reg": <index>}` or `{"imm": "<hex>"}`.
+
+An op is an object whose `kind` names the Lean constructor and whose other fields are the constructor's parameters. Widths are bit counts, `32` or `64`.
+
+| Lean | JSON |
+| --- | --- |
+| `.add w`, `.sub w`, `.mul w`, `.and w` | `{"kind": "add", "width": w}`, and likewise `"sub"`, `"mul"`, `"and"` |
+| `.mulWide` | `{"kind": "mulWide"}` |
+| `.shr w k` | `{"kind": "shr", "width": w, "k": k}` |
+| `.ltu w`, `.select w` | `{"kind": "ltu", "width": w}`, `{"kind": "select", "width": w}` |
+| `.trunc src dst`, `.zext src dst` | `{"kind": "trunc", "src": src, "dst": dst}`, and likewise `"zext"` |
+
+For example, the instruction `r8: u64 = shr64 r6 32` is `{"args":[{"reg":6}],"op":{"k":32,"kind":"shr","width":64}}`.
+
+### Manifest
+
+| Field | Type | Contents |
+| --- | --- | --- |
+| `format` | string | `"sfg-manifest"` |
+| `version` | number | `1`, the version of the manifest schema |
+| `irFormat` | string | Format of the IR files, `"simdir"` |
+| `irVersion` | number | Version of the IR files, `1` |
+| `generatorRev` | string | `SFG_GENERATOR_REV` if it is set and non-empty, else the output of `git rev-parse HEAD` |
+| `inputsDigest` | string | Hash of the verification inputs, defined below |
+| `entries` | array of entries | One entry per certificate in `allCerts`, in registry order |
+
+| Entry field | Type | Contents |
+| --- | --- | --- |
+| `op` | string | Operation kind, `"mul"` |
+| `rep` | string | Representation, `"monty"` |
+| `backend` | string | Backend, `"scalar"` |
+| `modulus` | string | `p` in hex |
+| `consts` | array | Named constants of the program in declaration order, each `{"name": <name>, "value": "<hex>"}` |
+| `cert` | string | Lean declaration name of the certificate, for example `"StarkFieldGen.BabyBear.mulCert"` |
+| `ir` | string | Path of the IR file relative to the manifest, `"ir/<cert>.json"` |
+| `irDigest` | string | SHA-256 of the IR file |
+
+No two entries share `op`, `rep`, `backend`, and `modulus`. `manifest` exits with an error rather than write such a manifest.
+
+The verification inputs are `lean-toolchain`, `lake-manifest.json`, `lakefile.toml`, `StarkFieldGen.lean`, every `.lean` file under `StarkFieldGen/`, and the configuration. Phase 0 has no configuration file, so the configuration is the empty byte string. `inputsDigest` is the SHA-256 of the lines `sha256sum` prints for the files, in bytewise path order, followed by the line `<sha256 of the configuration>  <config>`. This shell command reproduces it from the repository root:
+
+```sh
+{ sha256sum $(printf '%s\n' lean-toolchain lake-manifest.json lakefile.toml StarkFieldGen.lean \
+      $(find StarkFieldGen -name '*.lean') | LC_ALL=C sort)
+  printf '%s  <config>\n' "$(printf '' | sha256sum | cut -d' ' -f1)"; } | sha256sum
+```
