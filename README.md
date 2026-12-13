@@ -2,32 +2,32 @@
 
 > Formally verified (Lean 4) SIMD finite-field crate generator for STARK prime fields.
 
-STARK向けの31-bit / 64-bit素体（BabyBear, KoalaBear, Mersenne31, Goldilocks）について、Lean 4で算術の正しさとオーバーフローが起きないことを証明し、AVX2 / AVX-512 / NEON対応のRustクレートを自動生成するツール（仮称：`stark-field-gen`）です。生成するクレートは [Plonky3](https://github.com/Plonky3/Plonky3) の `p3-field` と互換にすることを目指します。
+A tool (working name: `stark-field-gen`) that proves, in Lean 4, the arithmetic correctness and overflow freedom of 31-bit / 64-bit STARK prime fields (BabyBear, KoalaBear, Mersenne31, Goldilocks), and generates Rust crates with AVX2 / AVX-512 / NEON support. The generated crates aim to be compatible with `p3-field` from [Plonky3](https://github.com/Plonky3/Plonky3).
 
-## ステータス
+## Status
 
-**仕様策定段階です。** まだ実装はありません。機能仕様は [docs/SPEC.md](docs/SPEC.md) にあります。
+**Specification stage.** There is no implementation yet. The functional specification is in [docs/SPEC.md](docs/SPEC.md) (written in Japanese).
 
-## 目指すもの
+## Goals
 
-- **検証済みの算術:** Montgomery乗算や特殊簡約などの各演算を、Lean 4で `ZMod p` 上の体演算と一致すると証明する。SIMDの各レーンがスカラー演算と一致することも証明する
-- **証明したものをそのまま出力:** Lean内で定義した低レベルIR（`SimdIR`）に対して証明し、同じIRを機械的にRustへ書き出す。証明とIRの対応はマニフェストで照合する
-- **小さく、列挙できるTCB:** 標準の3公理（`propext`, `Classical.choice`, `Quot.sound`）のみを許可する。信頼する要素はすべて `PROVENANCE.json` に記録する
-- **ドロップイン互換:** 固定したバージョンの `p3-field` のトレイトを実装し、上流の型と同じ値の範囲・同じ直列化形式を持たせる
-- **再現性と監査:** 同じ入力からはバイト単位で同一のクレートを生成する。`audit` は信頼する設定からクレートを作り直して比較する
+- **Verified arithmetic:** Prove in Lean 4 that each operation, such as Montgomery multiplication and special-form reduction, agrees with field arithmetic over `ZMod p`. Also prove that each SIMD lane agrees with the scalar operation.
+- **Emit exactly what was proven:** Proofs are stated over a low-level IR defined in Lean (`SimdIR`), and the same IR is mechanically lowered to Rust. A manifest cross-checks proofs against the IR.
+- **A small, enumerable TCB:** Only the three standard axioms (`propext`, `Classical.choice`, `Quot.sound`) are allowed. Every trusted component is recorded in `PROVENANCE.json`.
+- **Drop-in compatibility:** Implement the traits of a pinned `p3-field` version, with the same value ranges and serialization format as the upstream types.
+- **Reproducibility and auditing:** The same inputs produce a byte-for-byte identical crate. `audit` regenerates the crate from a trusted configuration and compares the result.
 
-## 対象
+## Targets
 
-| 素体 | 素数 $p$ | 表現 |
+| Field | Prime $p$ | Representation |
 | --- | --- | --- |
 | BabyBear | $2^{31} - 2^{27} + 1$ | Montgomery |
 | KoalaBear | $2^{31} - 2^{24} + 1$ | Montgomery |
 | Mersenne31 | $2^{31} - 1$ | Non-canonical |
 | Goldilocks | $2^{64} - 2^{32} + 1$ | Non-canonical |
 
-対象バックエンドは `x86_64`（AVX2, AVX-512）、`aarch64`（NEON）、およびポータブルなスカラー実装です。
+Target backends are `x86_64` (AVX2, AVX-512), `aarch64` (NEON), and a portable scalar implementation.
 
-## 想定しているCLI
+## Planned CLI
 
 ```sh
 stark-field-gen verify   --config field_spec.toml
@@ -35,14 +35,14 @@ stark-field-gen generate --config field_spec.toml --out ./verified-babybear
 stark-field-gen audit    --crate ./verified-babybear --config <trusted.toml> --generator-rev <rev>
 ```
 
-## ロードマップ
+## Roadmap
 
-| フェーズ | 内容 |
+| Phase | Scope |
 | --- | --- |
-| Phase 0 | 技術検証：BabyBearのスカラーMontgomery乗算の証明からRust生成まで |
-| Phase 1 | BabyBear + AVX2 / NEON、Plonky3アダプター |
+| Phase 0 | Proof of concept: BabyBear scalar Montgomery multiplication, from proof to generated Rust |
+| Phase 1 | BabyBear + AVX2 / NEON, Plonky3 adapter |
 | Phase 2 | KoalaBear, Mersenne31 |
 | Phase 3 | Goldilocks, AVX-512 |
-| Phase 4 (v1.0) | 31-bitカスタム素数、GitHub Actions向け監査アクション |
+| Phase 4 (v1.0) | 31-bit custom primes, audit action for GitHub Actions |
 
-詳細は [docs/SPEC.md](docs/SPEC.md) の §9 を参照してください。
+See §9 of [docs/SPEC.md](docs/SPEC.md) for details.
