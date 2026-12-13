@@ -12,7 +12,9 @@ as parameters under `Monty.Params` and are then specialized to BabyBear:
 * Theorem 1 (`mulProg_mem_V`): the output stays in `V p`.
 * Theorem 2 (`mulProg_interp`): the output represents the product in `ZMod p`.
 * Theorem 3 (`mulProg_exact`): each intermediate register holds the exact integer value the
-  algorithm assumes, and each wrap happens exactly in the borrow case.
+  algorithm assumes. The subtraction and the final correction add wrap exactly in the borrow
+  case. The product `x * mu` may wrap on its own, which is harmless because only its low 32 bits
+  (`t`) are used.
 -/
 
 namespace StarkFieldGen
