@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::ir::{self, Hex, Program, Ty, TypeError};
@@ -58,6 +59,21 @@ struct Header {
     format: String,
     version: u32,
 }
+
+/// The values an entry's `op` and `backend` may take in this schema version.
+const OPS: &[&str] = &["mul"];
+const BACKENDS: &[&str] = &["scalar"];
+/// Each representation, with the names of its constants in order.
+const REPS: &[(&str, &[&str])] = &[("monty", &["mu"])];
+
+/// Where the schema has an object. `*` stands for every element of an array.
+const MANIFEST_OBJECTS: &[&[&str]] = &[&[], &["entries", "*"], &["entries", "*", "consts", "*"]];
+const IR_OBJECTS: &[&[&str]] = &[
+    &[],
+    &["body", "*"],
+    &["body", "*", "op"],
+    &["body", "*", "args", "*"],
+];
 
 /// An operation the generated crate must contain, with the signature its printed function
 /// must have.
@@ -132,6 +148,25 @@ pub enum Refusal {
     SymlinkInput {
         path: PathBuf,
     },
+    Symlink {
+        path: PathBuf,
+    },
+    NotRegularFile {
+        path: PathBuf,
+    },
+    UnknownValue {
+        field: &'static str,
+        value: String,
+    },
+    ConstsMismatch {
+        key: String,
+        expected: Vec<&'static str>,
+        found: Vec<String>,
+    },
+    IrPath {
+        cert: String,
+        ir: String,
+    },
     InputsDigestMismatch {
         expected: String,
         found: String,
@@ -184,6 +219,24 @@ impl fmt::Display for Refusal {
             Refusal::SymlinkInput { path } => {
                 write!(f, "{} is a symlink; verification inputs must be regular files", path.display())
             }
+            Refusal::Symlink { path } => write!(
+                f,
+                "{} is a symlink; the manifest and its IR files must not be symlinks",
+                path.display()
+            ),
+            Refusal::NotRegularFile { path } => write!(f, "{} is not a regular file", path.display()),
+            Refusal::UnknownValue { field, value } => {
+                write!(f, "manifest entry has unknown {field} {value:?}")
+            }
+            Refusal::ConstsMismatch { key, expected, found } => write!(
+                f,
+                "manifest entry for {key} has constants {found:?}, expected {expected:?}"
+            ),
+            Refusal::IrPath { cert, ir } => write!(
+                f,
+                "manifest entry for {cert:?} has ir {ir:?}, expected \"ir/<cert>.json\" for a cert \
+                 name without path separators"
+            ),
             Refusal::InputsDigestMismatch { expected, found } => write!(
                 f,
                 "manifest has inputsDigest {found}, but the current inputs hash to {expected}"
@@ -229,6 +282,52 @@ fn read(path: &Path) -> Result<Vec<u8>, Refusal> {
     })
 }
 
+/// Reads a file of the manifest directory, refusing a symlink or anything but a regular file,
+/// so the bytes read are the ones `lake exe manifest` wrote there.
+fn read_regular(path: &Path) -> Result<Vec<u8>, Refusal> {
+    let path = path.to_path_buf();
+    let meta = fs::symlink_metadata(&path).map_err(|error| Refusal::Read {
+        path: path.clone(),
+        error,
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(Refusal::Symlink { path });
+    }
+    if !meta.is_file() {
+        return Err(Refusal::NotRegularFile { path });
+    }
+    read(&path)
+}
+
+/// Serde's derived `Deserialize` also reads a JSON array as a struct, field by field. The
+/// schema has objects only, so an array at any of `objects` is refused before typed parsing.
+fn check_objects(path: &Path, bytes: &[u8], objects: &[&[&str]]) -> Result<(), Refusal> {
+    let value: Value = parse(path, bytes)?;
+    match objects
+        .iter()
+        .find_map(|pattern| find_array(&value, pattern, "$".into()))
+    {
+        Some(at) => Err(Refusal::Parse {
+            path: path.to_path_buf(),
+            error: serde::de::Error::custom(format!("{at} is an array, expected an object")),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The location of the first array that `pattern` reaches in `value`.
+fn find_array(value: &Value, pattern: &[&str], at: String) -> Option<String> {
+    match pattern.split_first() {
+        None => value.is_array().then_some(at),
+        Some((&"*", rest)) => value
+            .as_array()?
+            .iter()
+            .enumerate()
+            .find_map(|(i, v)| find_array(v, rest, format!("{at}[{i}]"))),
+        Some((key, rest)) => find_array(value.get(key)?, rest, format!("{at}.{key}")),
+    }
+}
+
 fn parse<'a, T: Deserialize<'a>>(path: &Path, bytes: &'a [u8]) -> Result<T, Refusal> {
     serde_json::from_slice(bytes).map_err(|error| Refusal::Parse {
         path: path.to_path_buf(),
@@ -249,6 +348,14 @@ pub fn inputs_digest(repo: &Path) -> Result<String, Refusal> {
     ]
     .map(String::from)
     .into();
+    let root = repo.join("StarkFieldGen");
+    let meta = fs::symlink_metadata(&root).map_err(|error| Refusal::Read {
+        path: root.clone(),
+        error,
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(Refusal::SymlinkInput { path: root });
+    }
     collect_lean_files(repo, "StarkFieldGen", &mut paths)?;
     paths.sort();
     let mut records = Vec::new();
@@ -314,7 +421,8 @@ pub fn collate(
     required: &[Requirement],
 ) -> Result<Vec<Collated>, Refusal> {
     let path = manifest_dir.join("manifest.json");
-    let bytes = read(&path)?;
+    let bytes = read_regular(&path)?;
+    check_objects(&path, &bytes, MANIFEST_OBJECTS)?;
     let header: Header = parse(&path, &bytes)?;
     if header.format != FORMAT || header.version != VERSION {
         return Err(Refusal::UnsupportedManifest {
@@ -341,6 +449,7 @@ pub fn collate(
             found: manifest.inputs_format,
         });
     }
+    validate_entries(&manifest.entries)?;
     let expected = inputs_digest(repo)?;
     if manifest.inputs_digest != expected {
         return Err(Refusal::InputsDigestMismatch {
@@ -348,10 +457,60 @@ pub fn collate(
             found: manifest.inputs_digest,
         });
     }
+    let ir_dir = manifest_dir.join("ir");
+    if fs::symlink_metadata(&ir_dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(Refusal::Symlink { path: ir_dir });
+    }
     required
         .iter()
         .map(|r| collate_entry(manifest_dir, &manifest.entries, *r))
         .collect()
+}
+
+fn entry_key(e: &Entry) -> String {
+    format!("{}/{}/{} mod {:#x}", e.op, e.rep, e.backend, e.modulus.0)
+}
+
+/// Checks every entry against the schema, whether or not it is required: known `op`, `rep`,
+/// and `backend`, the constants of its representation, an `ir` path of `ir/<cert>.json`, and
+/// no two entries with one key.
+fn validate_entries(entries: &[Entry]) -> Result<(), Refusal> {
+    let mut keys = std::collections::HashSet::new();
+    for e in entries {
+        let unknown = |field, value: &str| Refusal::UnknownValue {
+            field,
+            value: value.to_string(),
+        };
+        if !OPS.contains(&e.op.as_str()) {
+            return Err(unknown("op", &e.op));
+        }
+        if !BACKENDS.contains(&e.backend.as_str()) {
+            return Err(unknown("backend", &e.backend));
+        }
+        let &(_, expected) = REPS
+            .iter()
+            .find(|(rep, _)| *rep == e.rep)
+            .ok_or_else(|| unknown("rep", &e.rep))?;
+        let found: Vec<String> = e.consts.iter().map(|c| c.name.clone()).collect();
+        if found != expected {
+            return Err(Refusal::ConstsMismatch {
+                key: entry_key(e),
+                expected: expected.to_vec(),
+                found,
+            });
+        }
+        let plain_cert = !e.cert.is_empty() && !e.cert.contains(['/', '\\', '\0']);
+        if !plain_cert || e.ir != format!("ir/{}.json", e.cert) {
+            return Err(Refusal::IrPath {
+                cert: e.cert.clone(),
+                ir: e.ir.clone(),
+            });
+        }
+        if !keys.insert(entry_key(e)) {
+            return Err(Refusal::DuplicateEntry { key: entry_key(e) });
+        }
+    }
+    Ok(())
 }
 
 fn collate_entry(
@@ -359,17 +518,16 @@ fn collate_entry(
     entries: &[Entry],
     required: Requirement,
 ) -> Result<Collated, Refusal> {
-    let mut matching = entries.iter().filter(|e| required.matches(e));
-    let entry = matching.next().ok_or_else(|| Refusal::MissingEntry {
-        key: required.to_string(),
-    })?;
-    if matching.next().is_some() {
-        return Err(Refusal::DuplicateEntry {
+    // `validate_entries` has refused duplicate keys, so at most one entry matches.
+    let entry = entries
+        .iter()
+        .find(|e| required.matches(e))
+        .ok_or_else(|| Refusal::MissingEntry {
             key: required.to_string(),
-        });
-    }
+        })?;
     let path = manifest_dir.join(&entry.ir);
-    let bytes = read(&path)?;
+    let bytes = read_regular(&path)?;
+    check_objects(&path, &bytes, IR_OBJECTS)?;
     let actual = hex_digest(&bytes);
     if actual != entry.ir_digest {
         return Err(Refusal::IrDigestMismatch {

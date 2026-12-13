@@ -267,3 +267,195 @@ fn inputs_digest_follows_the_recipe() {
     records.extend(b"<config>\0");
     assert_eq!(inputs_digest(&root).unwrap(), hex(&records));
 }
+
+#[test]
+fn ir_path_other_than_ir_cert_json_is_refused() {
+    let cases = [
+        (
+            "StarkFieldGen.BabyBear.mulCert",
+            "../manifest/ir/StarkFieldGen.BabyBear.mulCert.json",
+        ),
+        ("StarkFieldGen.BabyBear.mulCert", "/etc/passwd"),
+        ("StarkFieldGen.BabyBear.mulCert", "ir/other.json"),
+        (
+            "../StarkFieldGen.BabyBear.mulCert",
+            "ir/../StarkFieldGen.BabyBear.mulCert.json",
+        ),
+        ("", "ir/.json"),
+    ];
+    for (i, (cert, ir)) in cases.into_iter().enumerate() {
+        let f = Fixture::new(&format!("ir-path-{i}"));
+        let mut m = f.manifest();
+        m["entries"][0]["cert"] = cert.into();
+        m["entries"][0]["ir"] = ir.into();
+        f.write_manifest(&m);
+        assert!(
+            matches!(f.collate(), Err(Refusal::IrPath { .. })),
+            "cert {cert:?}, ir {ir:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_ir_directory_is_refused() {
+    let f = Fixture::new("symlink-ir-dir");
+    fs::rename(f.manifest_dir.join("ir"), f.manifest_dir.join("ir-real")).unwrap();
+    std::os::unix::fs::symlink("ir-real", f.manifest_dir.join("ir")).unwrap();
+    assert!(matches!(f.collate(), Err(Refusal::Symlink { .. })));
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_ir_file_is_refused() {
+    let f = Fixture::new("symlink-ir-file");
+    let path = f.manifest_dir.join(common::IR);
+    fs::rename(&path, f.manifest_dir.join("ir/real.json")).unwrap();
+    std::os::unix::fs::symlink("real.json", &path).unwrap();
+    assert!(matches!(f.collate(), Err(Refusal::Symlink { .. })));
+}
+
+#[test]
+fn ir_path_that_is_not_a_regular_file_is_refused() {
+    let f = Fixture::new("ir-not-file");
+    let path = f.manifest_dir.join(common::IR);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(matches!(f.collate(), Err(Refusal::NotRegularFile { .. })));
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_manifest_is_refused() {
+    let f = Fixture::new("symlink-manifest");
+    let path = f.manifest_dir.join("manifest.json");
+    fs::rename(&path, f.manifest_dir.join("real.json")).unwrap();
+    std::os::unix::fs::symlink("real.json", &path).unwrap();
+    assert!(matches!(f.collate(), Err(Refusal::Symlink { .. })));
+}
+
+#[test]
+fn manifest_that_is_not_a_regular_file_is_refused() {
+    let f = Fixture::new("manifest-not-file");
+    let path = f.manifest_dir.join("manifest.json");
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(matches!(f.collate(), Err(Refusal::NotRegularFile { .. })));
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_source_root_is_refused() {
+    let f = Fixture::new("symlink-root");
+    fs::rename(f.repo.join("StarkFieldGen"), f.repo.join("Real")).unwrap();
+    std::os::unix::fs::symlink("Real", f.repo.join("StarkFieldGen")).unwrap();
+    assert!(matches!(
+        inputs_digest(&f.repo),
+        Err(Refusal::SymlinkInput { .. })
+    ));
+}
+
+/// A copy of the BabyBear entry for another modulus, so the required entry is still unique
+/// and well formed.
+fn other_entry(m: &serde_json::Value) -> serde_json::Value {
+    let mut entry = m["entries"][0].clone();
+    entry["modulus"] = "0x7f000001".into();
+    entry
+}
+
+#[test]
+fn unknown_value_in_any_entry_is_refused() {
+    for (field, value) in [("op", "add"), ("rep", "barrett"), ("backend", "neon")] {
+        let f = Fixture::new(&format!("unknown-{field}"));
+        let mut m = f.manifest();
+        let mut entry = other_entry(&m);
+        entry[field] = value.into();
+        m["entries"].as_array_mut().unwrap().push(entry);
+        f.write_manifest(&m);
+        assert!(
+            matches!(&f.collate(), Err(Refusal::UnknownValue { field: found, .. }) if *found == field),
+            "{field} = {value:?}"
+        );
+    }
+}
+
+#[test]
+fn consts_of_the_wrong_shape_are_refused() {
+    let cases = [
+        json!([]),
+        json!([{"name": "nu", "value": "0x88000001"}]),
+        json!([{"name": "mu", "value": "0x88000001"}, {"name": "mu", "value": "0x1"}]),
+    ];
+    for (i, consts) in cases.into_iter().enumerate() {
+        let f = Fixture::new(&format!("consts-{i}"));
+        let mut m = f.manifest();
+        let mut entry = other_entry(&m);
+        entry["consts"] = consts.clone();
+        m["entries"].as_array_mut().unwrap().push(entry);
+        f.write_manifest(&m);
+        assert!(
+            matches!(f.collate(), Err(Refusal::ConstsMismatch { .. })),
+            "consts {consts}"
+        );
+    }
+}
+
+#[test]
+fn duplicate_among_unrequested_entries_is_refused() {
+    let f = Fixture::new("duplicate-unrequested");
+    let mut m = f.manifest();
+    let entry = other_entry(&m);
+    let entries = m["entries"].as_array_mut().unwrap();
+    entries.push(entry.clone());
+    entries.push(entry);
+    f.write_manifest(&m);
+    assert!(matches!(f.collate(), Err(Refusal::DuplicateEntry { .. })));
+}
+
+/// Serde's derived `Deserialize` reads a JSON array as a struct, field by field. Each array
+/// here holds the object's values in field order, so only the shape is wrong.
+#[test]
+fn arrays_in_place_of_objects_are_refused() {
+    let f = Fixture::new("array-manifest-root");
+    let m = f.manifest();
+    let root: Vec<_> = m.as_object().unwrap().values().cloned().collect();
+    f.write_manifest(&json!(root));
+    assert!(matches!(f.collate(), Err(Refusal::Parse { .. })), "root");
+
+    let f = Fixture::new("array-entry");
+    let mut m = f.manifest();
+    let e = m["entries"][0].clone();
+    let fields = [
+        "op", "rep", "backend", "modulus", "consts", "cert", "ir", "irDigest",
+    ];
+    m["entries"][0] = fields.iter().map(|k| e[k].clone()).collect();
+    f.write_manifest(&m);
+    assert!(matches!(f.collate(), Err(Refusal::Parse { .. })), "entry");
+
+    let f = Fixture::new("array-const");
+    let mut m = f.manifest();
+    m["entries"][0]["consts"][0] = json!(["mu", "0x88000001"]);
+    f.write_manifest(&m);
+    assert!(matches!(f.collate(), Err(Refusal::Parse { .. })), "const");
+
+    let f = Fixture::new("array-instruction");
+    let mut ir = f.ir();
+    let ins = ir["body"][0].clone();
+    ir["body"][0] = json!([ins["op"], ins["args"]]);
+    f.write_ir(&ir);
+    assert!(
+        matches!(f.collate(), Err(Refusal::Parse { .. })),
+        "instruction"
+    );
+
+    let f = Fixture::new("array-ir-root");
+    let ir = f.ir();
+    f.write_ir(&json!([
+        ir["format"],
+        ir["version"],
+        ir["inputs"],
+        ir["body"],
+        ir["outputs"]
+    ]));
+    assert!(matches!(f.collate(), Err(Refusal::Parse { .. })), "ir root");
+}
