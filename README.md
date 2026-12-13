@@ -6,7 +6,7 @@ A tool (working name: `stark-field-gen`) that proves, in Lean 4, the arithmetic 
 
 ## Status
 
-**Specification stage.** There is no implementation yet. The functional specification is in [docs/SPEC.md](docs/SPEC.md) (written in Japanese).
+**Phase 0 (proof of concept) in progress.** The task plan is in [docs/PLAN.md](docs/PLAN.md). The functional specification is in [docs/SPEC.md](docs/SPEC.md) (written in Japanese).
 
 ## Goals
 
