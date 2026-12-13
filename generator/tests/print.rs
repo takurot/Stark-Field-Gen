@@ -1,0 +1,92 @@
+//! Snapshot of the printed crate for the BabyBear `mul` IR, and the CLI's exit codes.
+//! Set `SFG_BLESS=1` to rewrite the expected file after a deliberate printer change.
+
+mod common;
+
+use std::fs;
+use std::process::Command;
+
+use common::{fixtures, Fixture, REV};
+use stark_field_gen::print::{print_crate, print_lib};
+
+#[test]
+fn babybear_mul_prints_as_the_snapshot() {
+    let collated = Fixture::new("snapshot").collate().unwrap();
+    let printed = print_lib(REV, &collated);
+    let expected_path = fixtures().join("babybear-mul.lib.rs");
+    if std::env::var_os("SFG_BLESS").is_some() {
+        fs::write(&expected_path, &printed).unwrap();
+    }
+    assert_eq!(printed, fs::read_to_string(expected_path).unwrap());
+}
+
+#[test]
+fn the_crate_is_named_by_its_parameter() {
+    let collated = Fixture::new("crate-name").collate().unwrap();
+    let files = print_crate("verified-foo", REV, &collated);
+    let paths: Vec<&str> = files.iter().map(|(p, _)| *p).collect();
+    assert_eq!(paths, ["Cargo.toml", "Cargo.lock", "src/lib.rs"]);
+    assert!(files[0].1.contains("name = \"verified-foo\""));
+    assert!(files[1].1.contains("name = \"verified-foo\""));
+}
+
+fn generate(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_stark-field-gen"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn cli_exit_codes() {
+    let f = Fixture::new("cli");
+    let out = f.manifest_dir.parent().unwrap().join("out");
+    let (manifest, repo, out_s) = (
+        f.manifest_dir.to_str().unwrap(),
+        f.repo.to_str().unwrap(),
+        out.to_str().unwrap(),
+    );
+    let base = [
+        "generate",
+        "--manifest",
+        manifest,
+        "--repo",
+        repo,
+        "--out",
+        out_s,
+    ];
+
+    assert_eq!(
+        generate(&["generate", "--manifest", manifest])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(generate(&["frobnicate"]).status.code(), Some(2));
+    assert_eq!(
+        generate(&[&base[..], &["--rev", REV, "--name", "bad name"]].concat())
+            .status
+            .code(),
+        Some(2)
+    );
+
+    let refused = generate(&[&base[..], &["--rev", "0000000"]].concat());
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(!out.exists(), "nothing is written when collation fails");
+
+    let ok = generate(&[&base[..], &["--rev", REV]].concat());
+    assert_eq!(
+        ok.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let lib = fs::read_to_string(out.join("src/lib.rs")).unwrap();
+    assert_eq!(
+        lib,
+        fs::read_to_string(fixtures().join("babybear-mul.lib.rs")).unwrap()
+    );
+    assert!(fs::read_to_string(out.join("Cargo.toml"))
+        .unwrap()
+        .contains("verified-babybear"));
+}
