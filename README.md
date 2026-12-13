@@ -53,6 +53,7 @@ See §9 of [docs/SPEC.md](docs/SPEC.md) for details.
 lake exe cache get   # download prebuilt Mathlib instead of building it
 lake build
 cargo test --workspace --locked
+scripts/pipeline.sh  # proofs, manifest, generated crate in target/generated/, its tests
 ```
 
 Toolchains are pinned in `lean-toolchain` (Lean 4 v4.34.1, Mathlib v4.34.1 in `lake-manifest.json`) and `rust-toolchain.toml` (Rust 1.99.0).

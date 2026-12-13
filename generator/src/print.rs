@@ -96,8 +96,11 @@ pub fn print_lib(rev: &str, collated: &[Collated]) -> String {
         out += "\n";
         out += &print_fn(c);
     }
+    out += "\n#[cfg(test)]\nmod tests;\n";
     out
 }
+
+const MUL_TESTS: &str = include_str!("../templates/mul_tests.rs");
 
 /// The files of the generated crate, as paths relative to the crate root and contents.
 pub fn print_crate(name: &str, rev: &str, collated: &[Collated]) -> Vec<(&'static str, String)> {
@@ -128,5 +131,6 @@ pub fn print_crate(name: &str, rev: &str, collated: &[Collated]) -> Vec<(&'stati
         ("Cargo.toml", cargo_toml),
         ("Cargo.lock", cargo_lock),
         ("src/lib.rs", print_lib(rev, collated)),
+        ("src/tests.rs", MUL_TESTS.to_string()),
     ]
 }

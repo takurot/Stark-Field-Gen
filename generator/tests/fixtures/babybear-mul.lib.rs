@@ -19,3 +19,6 @@ pub fn mul(r0: u32, r1: u32) -> u32 {
     let r11: u32 = r9.wrapping_add(r10);
     r11
 }
+
+#[cfg(test)]
+mod tests;

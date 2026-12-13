@@ -25,7 +25,10 @@ fn the_crate_is_named_by_its_parameter() {
     let collated = Fixture::new("crate-name").collate().unwrap();
     let files = print_crate("verified-foo", REV, &collated);
     let paths: Vec<&str> = files.iter().map(|(p, _)| *p).collect();
-    assert_eq!(paths, ["Cargo.toml", "Cargo.lock", "src/lib.rs"]);
+    assert_eq!(
+        paths,
+        ["Cargo.toml", "Cargo.lock", "src/lib.rs", "src/tests.rs"]
+    );
     assert!(files[0].1.contains("name = \"verified-foo\""));
     assert!(files[1].1.contains("name = \"verified-foo\""));
 }
