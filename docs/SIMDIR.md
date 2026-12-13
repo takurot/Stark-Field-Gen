@@ -116,7 +116,7 @@ For example, the instruction `r8: u64 = shr64 r6 32` is `{"args":[{"reg":6}],"op
 
 No two entries share `op`, `rep`, `backend`, and `modulus`. `manifest` exits with an error rather than write such a manifest.
 
-The verification inputs are `lean-toolchain`, `lake-manifest.json`, `lakefile.toml`, `StarkFieldGen.lean`, every `.lean` file under `StarkFieldGen/` at any depth, and the configuration. Paths are relative to the repository root and separated by `/`. A symlink among the input files, or a symlinked directory under `StarkFieldGen/`, is an error rather than followed, so the digest covers exactly the bytes in the tree. Phase 0 has no configuration file, so the configuration is the empty byte string.
+The verification inputs are `lean-toolchain`, `lake-manifest.json`, `lakefile.toml`, `StarkFieldGen.lean`, every `.lean` file under `StarkFieldGen/` at any depth, and the configuration. Paths are relative to the repository root and separated by `/`. A symlink among the input files, a symlinked `StarkFieldGen/` itself, or a symlinked directory under it is an error rather than followed, so the digest covers exactly the bytes in the tree. Phase 0 has no configuration file, so the configuration is the empty byte string.
 
 `inputsDigest` (recipe version 2) is the lowercase hex SHA-256 of the concatenation of these records:
 
