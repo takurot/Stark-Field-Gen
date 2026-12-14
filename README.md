@@ -6,7 +6,7 @@ A tool (working name: `stark-field-gen`) that proves, in Lean 4, the arithmetic 
 
 ## Status
 
-**Phase 0 (proof of concept) in progress.** The task plan is in [docs/PLAN.md](docs/PLAN.md). The functional specification is in [docs/SPEC.md](docs/SPEC.md) (written in Japanese).
+**Phase 1 (MVP) in progress.** The task plan is in [docs/PLAN.md](docs/PLAN.md). The functional specification is in [docs/SPEC.md](docs/SPEC.md) (written in Japanese).
 
 ## Goals
 
@@ -27,13 +27,24 @@ A tool (working name: `stark-field-gen`) that proves, in Lean 4, the arithmetic 
 
 Target backends are `x86_64` (AVX2, AVX-512), `aarch64` (NEON), and a portable scalar implementation.
 
-## Planned CLI
+## BabyBear fallback
+
+Use the proof checkout and its pinned Lean and Rust toolchains. The sample configuration
+generates scalar Montgomery multiplication and the BabyBear constants.
 
 ```sh
-stark-field-gen verify   --config field_spec.toml
-stark-field-gen generate --config field_spec.toml --out ./verified-babybear
-stark-field-gen audit    --crate ./verified-babybear --config <trusted.toml> --generator-rev <rev>
+cargo run --locked -- verify --config examples/babybear-fallback.toml
+cargo run --locked -- generate --config examples/babybear-fallback.toml --out target/babybear-fallback
+cargo test --locked --manifest-path target/babybear-fallback/Cargo.toml
 ```
+
+`verify` prints the checked IR manifest. `generate` runs the proof and axiom checks for
+each invocation. It accepts `--allow-unverified` to emit the bundled multiplication IR
+with an explicit warning if verification fails. Use `validate-config --config <path>`
+to check settings without invoking Lean.
+
+Build the generated fallback with default features on `riscv32im-unknown-none-elf`.
+The optional `plonky3` feature needs atomics through `tracing-core`.
 
 ## Roadmap
 

@@ -180,7 +180,8 @@ def run (extraRoots : Array Name) (registry : Name) : IO UInt32 := do
     let registryWalk := walkViolations "registry" env registry (certs.foldl (·.insert ·) {})
     return moduleViolations ++ registryViolations ++ declViolations ++
       csimpViolations env decls ++ certAxiomViolations ++
-      certs.flatMap (walkViolations "cert" env ·) ++ registryWalk
+      certs.flatMap (walkViolations "cert" env ·) ++ registryWalk ++
+      walkViolations "constants" env `StarkFieldGen.Manifest.babyBearConstants
   let violations := (check.run {}).1
   for v in violations do
     IO.eprintln s!"FAIL [{v.scope}] {v.decl}: {v.detail}"

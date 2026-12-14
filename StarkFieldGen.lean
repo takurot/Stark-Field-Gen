@@ -1,6 +1,8 @@
 import StarkFieldGen.IR.Syntax
 import StarkFieldGen.IR.Semantics
 import StarkFieldGen.IR.Check
+import StarkFieldGen.IR.AVX2
+import StarkFieldGen.IR.NEON
 import StarkFieldGen.Field.Monty
 import StarkFieldGen.Field.PowMod
 import StarkFieldGen.Field.BabyBear

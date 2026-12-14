@@ -95,7 +95,7 @@ For example, the instruction `r8: u64 = shr64 r6 32` is `{"args":[{"reg":6}],"op
 | Field | Type | Contents |
 | --- | --- | --- |
 | `format` | string | `"sfg-manifest"` |
-| `version` | number | `1`, the version of the manifest schema |
+| `version` | number | `1` without a config, `2` with a config |
 | `irFormat` | string | Format of the IR files, `"simdir"` |
 | `irVersion` | number | Version of the IR files, `1` |
 | `generatorRev` | string | `SFG_GENERATOR_REV` if it is set and non-empty, else the output of `git rev-parse HEAD` |
@@ -116,24 +116,30 @@ For example, the instruction `r8: u64 = shr64 r6 32` is `{"args":[{"reg":6}],"op
 
 No two entries share `op`, `rep`, `backend`, and `modulus`. `manifest` exits with an error rather than write such a manifest.
 
-The verification inputs are `lean-toolchain`, `lake-manifest.json`, `lakefile.toml`, `StarkFieldGen.lean`, every `.lean` file under `StarkFieldGen/` at any depth, and the configuration. Paths are relative to the repository root and separated by `/`. A symlink among the input files, a symlinked `StarkFieldGen/` itself, or a symlinked directory under it is an error rather than followed, so the digest covers exactly the bytes in the tree. Phase 0 has no configuration file, so the configuration is the empty byte string.
+The verification inputs are `lean-toolchain`, `lake-manifest.json`, `lakefile.toml`, `StarkFieldGen.lean`, every `.lean` file under `StarkFieldGen/` at any depth, and the configuration. Paths are relative to the repository root and separated by `/`. A symlink among the input files, a symlinked `StarkFieldGen/` itself, or a symlinked directory under it is an error rather than followed, so the digest covers exactly the bytes in the tree. `lake exe manifest <outdir> <config>` hashes the exact TOML bytes. With no configuration argument, the configuration is the empty byte string.
 
 `inputsDigest` (recipe version 2) is the lowercase hex SHA-256 of the concatenation of these records:
 
 1. One record per input file, in bytewise order of the paths: the lowercase hex SHA-256 of the file's content (64 characters), then the path, then one NUL byte.
 2. One record for the configuration: the lowercase hex SHA-256 of the configuration bytes, then `<config>`, then one NUL byte.
 
-`manifest` computes the digest and runs every check before it writes any file, so a failure writes nothing. The Lean code is `StarkFieldGen/Cert/Inputs.lean`. This bash command reproduces the digest from the repository root:
+`manifest` computes the digest and runs every check before it writes any file, so a failure writes nothing. The Lean code is `StarkFieldGen/Cert/Inputs.lean`. From the repository root, set `config` to the configuration path or use the empty string for the Phase 0 digest.
 
 ```sh
 { for f in $(printf '%s\n' lean-toolchain lake-manifest.json lakefile.toml StarkFieldGen.lean \
       $(find StarkFieldGen -name '*.lean') | LC_ALL=C sort); do
     printf '%s%s\0' "$(sha256sum < "$f" | cut -c1-64)" "$f"
   done
-  printf '%s<config>\0' "$(printf '' | sha256sum | cut -c1-64)"; } | sha256sum | cut -c1-64
+  printf '%s<config>\0' "$(sha256sum < "${config:-/dev/null}" | cut -c1-64)"; } | sha256sum | cut -c1-64
 ```
 
 ### Collation
+
+For `generate --config`, the generator reads the fresh manifest and checks the digest
+against the same configuration bytes it passed to Lean. The configured manifest uses schema version 2 and carries
+`babyBearConstants` with the Montgomery values `zero`, `one`, `two`, `negOne`, and
+`generator` as hex strings. `twoAdicGenerators` contains one hex string per exponent,
+from zero through the numeric `twoAdicity`. Configured generation requires this table.
 
 `stark-field-gen generate --manifest <dir> --repo <path> --rev <rev> --out <dir>` prints a crate only if the manifest passes these checks (`generator/src/manifest.rs`), and otherwise exits with code 1 and writes nothing:
 

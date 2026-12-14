@@ -16,6 +16,7 @@ use crate::ir::{self, Hex, Program, Ty, TypeError};
 
 pub const FORMAT: &str = "sfg-manifest";
 pub const VERSION: u32 = 1;
+const CONFIGURED_VERSION: u32 = 2;
 /// Version of the `inputsDigest` recipe.
 pub const INPUTS_FORMAT: u32 = 2;
 
@@ -30,6 +31,37 @@ pub struct Manifest {
     pub inputs_format: u32,
     pub inputs_digest: String,
     pub entries: Vec<Entry>,
+    pub baby_bear_constants: Option<BabyBearConstants>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BabyBearConstants {
+    pub zero: Hex,
+    pub one: Hex,
+    pub two: Hex,
+    pub neg_one: Hex,
+    pub generator: Hex,
+    pub two_adicity: usize,
+    pub two_adic_generators: Vec<Hex>,
+}
+
+impl BabyBearConstants {
+    pub fn check(&self) -> Result<(), &'static str> {
+        if self.two_adicity != (BABYBEAR_MUL.modulus - 1).trailing_zeros() as usize
+            || self.two_adic_generators.len() != self.two_adicity + 1
+        {
+            return Err("invalid BabyBear two-adic generator table length");
+        }
+        if [self.zero, self.one, self.two, self.neg_one, self.generator]
+            .iter()
+            .chain(&self.two_adic_generators)
+            .any(|value| value.0 >= BABYBEAR_MUL.modulus)
+        {
+            return Err("BabyBear constant falls outside the Montgomery representation");
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -67,7 +99,12 @@ const BACKENDS: &[&str] = &["scalar"];
 const REPS: &[(&str, &[&str])] = &[("monty", &["mu"])];
 
 /// Where the schema has an object. `*` stands for every element of an array.
-const MANIFEST_OBJECTS: &[&[&str]] = &[&[], &["entries", "*"], &["entries", "*", "consts", "*"]];
+const MANIFEST_OBJECTS: &[&[&str]] = &[
+    &[],
+    &["entries", "*"],
+    &["entries", "*", "consts", "*"],
+    &["babyBearConstants"],
+];
 const IR_OBJECTS: &[&[&str]] = &[
     &[],
     &["body", "*"],
@@ -340,6 +377,10 @@ fn parse<'a, T: Deserialize<'a>>(path: &Path, bytes: &'a [u8]) -> Result<T, Refu
 /// content, the path, and a NUL byte. A symlink among the inputs is refused, so the digest
 /// covers exactly the bytes in the tree.
 pub fn inputs_digest(repo: &Path) -> Result<String, Refusal> {
+    configured_inputs_digest(repo, b"")
+}
+
+pub fn configured_inputs_digest(repo: &Path, config: &[u8]) -> Result<String, Refusal> {
     let mut paths: Vec<String> = [
         "lean-toolchain",
         "lake-manifest.json",
@@ -372,8 +413,7 @@ pub fn inputs_digest(repo: &Path) -> Result<String, Refusal> {
         records.extend(path.as_bytes());
         records.push(0);
     }
-    // Phase 0 has no configuration file, so the configuration is the empty byte string.
-    records.extend(hex_digest(b"").as_bytes());
+    records.extend(hex_digest(config).as_bytes());
     records.extend(b"<config>\0");
     Ok(hex_digest(&records))
 }
@@ -420,11 +460,33 @@ pub fn collate(
     rev: &str,
     required: &[Requirement],
 ) -> Result<Vec<Collated>, Refusal> {
+    collate_configured(manifest_dir, repo, rev, required, b"").map(|result| result.ops)
+}
+
+#[derive(Debug)]
+pub struct CollatedManifest {
+    pub manifest: Manifest,
+    pub bytes: Vec<u8>,
+    pub ops: Vec<Collated>,
+}
+
+pub fn collate_configured(
+    manifest_dir: &Path,
+    repo: &Path,
+    rev: &str,
+    required: &[Requirement],
+    config: &[u8],
+) -> Result<CollatedManifest, Refusal> {
     let path = manifest_dir.join("manifest.json");
     let bytes = read_regular(&path)?;
     check_objects(&path, &bytes, MANIFEST_OBJECTS)?;
     let header: Header = parse(&path, &bytes)?;
-    if header.format != FORMAT || header.version != VERSION {
+    let version = if config.is_empty() {
+        VERSION
+    } else {
+        CONFIGURED_VERSION
+    };
+    if header.format != FORMAT || header.version != version {
         return Err(Refusal::UnsupportedManifest {
             format: header.format,
             version: header.version,
@@ -450,7 +512,7 @@ pub fn collate(
         });
     }
     validate_entries(&manifest.entries)?;
-    let expected = inputs_digest(repo)?;
+    let expected = configured_inputs_digest(repo, config)?;
     if manifest.inputs_digest != expected {
         return Err(Refusal::InputsDigestMismatch {
             expected,
@@ -461,10 +523,15 @@ pub fn collate(
     if fs::symlink_metadata(&ir_dir).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(Refusal::Symlink { path: ir_dir });
     }
-    required
+    let ops = required
         .iter()
         .map(|r| collate_entry(manifest_dir, &manifest.entries, *r))
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok(CollatedManifest {
+        manifest,
+        bytes,
+        ops,
+    })
 }
 
 fn entry_key(e: &Entry) -> String {
@@ -527,8 +594,17 @@ fn collate_entry(
         })?;
     let path = manifest_dir.join(&entry.ir);
     let bytes = read_regular(&path)?;
-    check_objects(&path, &bytes, IR_OBJECTS)?;
-    let actual = hex_digest(&bytes);
+    collate_ir(path, &bytes, entry, required)
+}
+
+fn collate_ir(
+    path: PathBuf,
+    bytes: &[u8],
+    entry: &Entry,
+    required: Requirement,
+) -> Result<Collated, Refusal> {
+    check_objects(&path, bytes, IR_OBJECTS)?;
+    let actual = hex_digest(bytes);
     if actual != entry.ir_digest {
         return Err(Refusal::IrDigestMismatch {
             path,
@@ -536,7 +612,7 @@ fn collate_entry(
             actual,
         });
     }
-    let header: Header = parse(&path, &bytes)?;
+    let header: Header = parse(&path, bytes)?;
     if header.format != ir::FORMAT || header.version != ir::VERSION {
         return Err(Refusal::UnsupportedIr {
             path,
@@ -544,7 +620,7 @@ fn collate_entry(
             version: header.version,
         });
     }
-    let program: Program = parse(&path, &bytes)?;
+    let program: Program = parse(&path, bytes)?;
     let regs = program
         .check()
         .map_err(|error| Refusal::IllTyped { path, error })?;
@@ -562,4 +638,21 @@ fn collate_entry(
         program,
         regs,
     })
+}
+
+pub fn bundled_babybear_mul() -> Result<Collated, Refusal> {
+    const PATH: &str = "ir/StarkFieldGen.BabyBear.mulCert.json";
+    const MANIFEST: &[u8] = include_bytes!("../tests/fixtures/babybear-mul/manifest.json");
+    const IR: &[u8] =
+        include_bytes!("../tests/fixtures/babybear-mul/ir/StarkFieldGen.BabyBear.mulCert.json");
+
+    let manifest: Manifest = parse(Path::new("bundled manifest.json"), MANIFEST)?;
+    let entry = manifest
+        .entries
+        .iter()
+        .find(|e| BABYBEAR_MUL.matches(e))
+        .ok_or_else(|| Refusal::MissingEntry {
+            key: BABYBEAR_MUL.to_string(),
+        })?;
+    collate_ir(PathBuf::from(PATH), IR, entry, BABYBEAR_MUL)
 }

@@ -9,7 +9,9 @@ use common::{write_files, Fixture, REPO_FILES, REV};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use stark_field_gen::ir::TypeError;
-use stark_field_gen::manifest::{collate, inputs_digest, Refusal, P0_REQUIRED};
+use stark_field_gen::manifest::{
+    collate, collate_configured, configured_inputs_digest, inputs_digest, Refusal, P0_REQUIRED,
+};
 
 #[test]
 fn a_matching_manifest_is_collated() {
@@ -17,6 +19,33 @@ fn a_matching_manifest_is_collated() {
     assert_eq!(collated.len(), 1);
     assert_eq!(collated[0].entry.cert, "StarkFieldGen.BabyBear.mulCert");
     assert_eq!(collated[0].program.body.len(), 10);
+}
+
+#[test]
+fn configured_manifest_binds_exact_config_bytes() {
+    let f = Fixture::new("configured-inputs");
+    let config = b"[field]\nname = \"BabyBear\"\n";
+    let mut manifest = f.manifest();
+    manifest["version"] = 2.into();
+    manifest["inputsDigest"] = configured_inputs_digest(&f.repo, config).unwrap().into();
+    f.write_manifest(&manifest);
+    let check =
+        |config: &[u8]| collate_configured(&f.manifest_dir, &f.repo, REV, P0_REQUIRED, config);
+
+    let collated = check(config).unwrap();
+    assert_eq!(collated.ops.len(), 1);
+    assert_eq!(
+        collated.bytes,
+        fs::read(f.manifest_dir.join("manifest.json")).unwrap()
+    );
+    assert!(matches!(
+        check(b"[field]\nname = \"BabyBear\"\n\n"),
+        Err(Refusal::InputsDigestMismatch { .. })
+    ));
+    assert!(matches!(
+        f.collate(),
+        Err(Refusal::UnsupportedManifest { version: 2, .. })
+    ));
 }
 
 #[test]

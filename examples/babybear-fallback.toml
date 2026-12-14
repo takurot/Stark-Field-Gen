@@ -1,0 +1,19 @@
+[package]
+name = "verified-babybear"
+version = "0.1.0"
+edition = "2021"
+
+[field]
+name = "BabyBear"
+modulus = "0x78000001"
+representation = "montgomery"
+
+[targets]
+architectures = ["fallback"]
+
+[integrations]
+plonky3_compat = false
+serde = false
+bytemuck = false
+rand = false
+generate_benches = false

@@ -33,6 +33,30 @@ fn the_crate_is_named_by_its_parameter() {
     assert!(files[1].1.contains("name = \"verified-foo\""));
 }
 
+#[test]
+fn the_generated_crate_pins_plonky3_dependencies() {
+    let collated = Fixture::new("pinned-plonky3").collate().unwrap();
+    let files = print_crate("custom-babybear", REV, &collated);
+    let lock = &files[1].1;
+    for name in ["p3-field", "p3-baby-bear", "p3-dft", "p3-field-testing"] {
+        assert!(lock.contains(&format!(
+            "name = \"{name}\"\nversion = \"0.8.0\"\nsource = "
+        )));
+    }
+    assert!(lock.contains("name = \"custom-babybear\"\nversion = \"0.1.0\""));
+    assert!(!lock.contains("sfg-generated-package"));
+}
+
+#[test]
+fn root_package_name_can_match_a_registry_dependency() {
+    let collated = Fixture::new("lockfile-name-collision").collate().unwrap();
+    let files = stark_field_gen::print::print_package("p3-field", "0.8.0", "2021", REV, &collated);
+    let lock = &files[1].1;
+    assert!(lock
+        .contains(" \"p3-field 0.8.0 (registry+https://github.com/rust-lang/crates.io-index)\","));
+    assert!(!lock.contains(" \"p3-field\","));
+}
+
 fn generate(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_stark-field-gen"))
         .args(args)

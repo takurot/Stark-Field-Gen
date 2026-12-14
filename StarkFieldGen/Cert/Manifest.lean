@@ -70,27 +70,44 @@ def duplicateKey? (certs : List CertEntry) : Option CertEntry :=
 #guard (duplicateKey? allCerts).isNone
 #guard (duplicateKey? [cert% BabyBear.mulCert, cert% BabyBear.mulCert]).isSome
 
+def babyBearConstants : Lean.Json := Lean.Json.mkObj [
+    ("zero", hexNat BabyBear.ZERO),
+    ("one", hexNat BabyBear.ONE),
+    ("two", hexNat BabyBear.TWO),
+    ("negOne", hexNat BabyBear.NEG_ONE),
+    ("generator", hexNat BabyBear.GENERATOR),
+    ("twoAdicity", Lean.toJson BabyBear.twoAdicity),
+    ("twoAdicGenerators", .arr (BabyBear.twoAdicGenerators.map (Lean.Json.str ∘ hexNat)).toArray)]
+
 end Manifest
 
 end StarkFieldGen
 
 open StarkFieldGen StarkFieldGen.Manifest in
 def main (args : List String) : IO UInt32 := do
-  let [outDir] := args | IO.eprintln "usage: lake exe manifest <outdir>"; return 2
+  let outDir :: config := args | IO.eprintln "usage: lake exe manifest <outdir> [config]"; return 2
+  if config.length > 1 then
+    IO.eprintln "usage: lake exe manifest <outdir> [config]"
+    return 2
+  let configBytes ← match config.head? with
+    | none => pure ByteArray.empty
+    | some path => IO.FS.readBinFile path
   if let some e := duplicateKey? allCerts then
     IO.eprintln s!"allCerts has two certificates for \
       {e.op.name}/{e.rep.name}/{e.backend.name} mod {IR.hexNat e.p}"
     return 1
   let irFiles := allCerts.map fun e => (e, e.cert.prog.canonicalJson.toUTF8)
-  let manifest := Lean.Json.mkObj [
+  let fields : List (String × Lean.Json) := [
     ("format", formatName),
-    ("version", formatVersion),
+    ("version", if config.isEmpty then formatVersion else 2),
     ("irFormat", IR.formatName),
     ("irVersion", IR.formatVersion),
     ("generatorRev", ← generatorRev),
     ("inputsFormat", Inputs.format),
-    ("inputsDigest", ← Inputs.digest),
+    ("inputsDigest", ← Inputs.digest configBytes),
     ("entries", .arr (irFiles.map fun (e, bytes) => entryJson e (Sha256.hexDigest bytes)).toArray)]
+  let manifest := Lean.Json.mkObj (if config.isEmpty then fields
+    else fields ++ [("babyBearConstants", babyBearConstants)])
   let outDir : System.FilePath := outDir
   IO.FS.createDirAll (outDir / "ir")
   for (e, bytes) in irFiles do

@@ -1,11 +1,21 @@
+mod verify;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use stark_field_gen::manifest::{collate, P0_REQUIRED};
-use stark_field_gen::print::print_crate;
+use stark_field_gen::config::{valid_package_name, Config};
+use stark_field_gen::manifest::{bundled_babybear_mul, collate, hex_digest, P0_REQUIRED};
+use stark_field_gen::print::{
+    print_babybear_constants, print_crate, print_package, CONSTANT_TESTS, PACKING,
+};
 
-const USAGE: &str = "usage: stark-field-gen generate --manifest <dir> --repo <path> --rev <rev> \
+use verify::Error;
+
+const USAGE: &str = "usage: stark-field-gen validate-config --config <path>\n\
+                     stark-field-gen verify --config <path>\n\
+                     stark-field-gen generate --config <path> --out <dir> [--allow-unverified]\n\
+                     stark-field-gen generate --manifest <dir> --repo <path> --rev <rev> \
                      --out <dir> [--name <crate-name>]\n\
                      Phase 0 trusts the manifest's provenance: it does not check that the \
                      proofs were built and audited.\n\
@@ -41,11 +51,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     }
     let missing = |flag: &str| format!("{flag} is required");
     let name = name.unwrap_or_else(|| "verified-babybear".into());
-    let valid_name = name.starts_with(|c: char| c.is_ascii_alphabetic())
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !valid_name {
+    if !valid_package_name(&name) {
         return Err(format!("{name:?} is not a valid crate name"));
     }
     Ok(Args {
@@ -70,6 +76,22 @@ fn write_crate(out: &Path, files: &[(&str, String)]) -> std::io::Result<()> {
 
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<_> = raw.iter().map(String::as_str).collect();
+    let configured = match args.as_slice() {
+        ["validate-config", rest @ ..] => Some(validate_or_verify(rest, false)),
+        ["verify", rest @ ..] => Some(validate_or_verify(rest, true)),
+        ["generate", rest @ ..] if rest.contains(&"--config") => Some(generate_configured(rest)),
+        _ => None,
+    };
+    if let Some(result) = configured {
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("error: {}", error.message);
+                ExitCode::from(error.code)
+            }
+        };
+    }
     let args = match parse_args(&raw) {
         Ok(args) => args,
         Err(e) => {
@@ -91,4 +113,147 @@ fn main() -> ExitCode {
     }
     println!("wrote {} ({} file(s))", args.out.display(), files.len());
     ExitCode::SUCCESS
+}
+
+fn read_config(path: &str) -> Result<(String, Config), Error> {
+    let input =
+        fs::read_to_string(path).map_err(|error| Error::config(format!("{path}: {error}")))?;
+    let config =
+        Config::parse(&input).map_err(|error| Error::config(format!("{path}: {error}")))?;
+    Ok((input, config))
+}
+
+fn validate_or_verify(args: &[&str], verify: bool) -> Result<(), Error> {
+    let ["--config", path] = args else {
+        return Err(Error::config("expected --config <path>"));
+    };
+    let (input, config) = read_config(path)?;
+    if verify {
+        verify::require_scalar_babybear(&config)?;
+        let result = verify::run(input.as_bytes())?;
+        println!("{}", result.manifest);
+    }
+    Ok(())
+}
+
+fn generate_configured(args: &[&str]) -> Result<(), Error> {
+    let mut config_path = None;
+    let mut out = None;
+    let mut allow_unverified = false;
+    let mut args = args.iter().copied();
+    while let Some(arg) = args.next() {
+        let slot = match arg {
+            "--config" => &mut config_path,
+            "--out" => &mut out,
+            "--allow-unverified" if !allow_unverified => {
+                allow_unverified = true;
+                continue;
+            }
+            _ => {
+                return Err(Error::config(format!(
+                    "unknown or duplicate argument {arg:?}"
+                )))
+            }
+        };
+        let value = args
+            .next()
+            .filter(|value| !value.starts_with("--"))
+            .ok_or_else(|| Error::config(format!("{arg} needs a value")))?;
+        if slot.replace(value).is_some() {
+            return Err(Error::config(format!("{arg} given twice")));
+        }
+    }
+    let out = Path::new(out.ok_or_else(|| Error::config("--out is required"))?);
+    let (input, config) =
+        read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
+    verify::require_scalar_babybear(&config)?;
+
+    let (revision, manifest, ops, constants) = match verify::run(input.as_bytes()) {
+        Ok(verified) => (
+            Some(verified.revision),
+            Some(verified.manifest),
+            verified.ops,
+            Some(verified.constants),
+        ),
+        Err(error) if allow_unverified => {
+            eprintln!(
+                "warning: generating unverified output after {}",
+                error.message
+            );
+            (
+                None,
+                None,
+                vec![bundled_babybear_mul().map_err(Error::verification)?],
+                None,
+            )
+        }
+        Err(error) => return Err(error),
+    };
+    let mut files = print_package(
+        &config.package.name,
+        &config.package.version,
+        &config.package.edition,
+        revision.as_deref().unwrap_or("unverified"),
+        &ops,
+    );
+    let mut readme = format!(
+        "# {}\n\nBabyBear scalar Montgomery multiplication.\n",
+        config.package.name
+    );
+    let (_, lib) = files
+        .iter_mut()
+        .find(|(path, _)| *path == "src/lib.rs")
+        .expect("printed crate has a library");
+    if let Some(constants) = constants {
+        *lib = lib.replace(
+            "#![forbid(unsafe_code)]",
+            "#![deny(unsafe_op_in_unsafe_fn)]",
+        );
+        lib.push_str("\npub mod packing;\n\n");
+        lib.push_str(&print_babybear_constants(&constants));
+        files.push(("src/constants_tests.rs", CONSTANT_TESTS.into()));
+        files.push(("src/packing.rs", PACKING.into()));
+    } else {
+        lib.insert_str(
+            0,
+            "//! WARNING: UNVERIFIED. No Lean verification succeeded for this crate.\n//!\n",
+        );
+        readme.insert_str(
+            0,
+            "**WARNING: UNVERIFIED.** No Lean verification succeeded for this crate.\n\n",
+        );
+    }
+    if manifest.is_some() {
+        readme.push_str("\nThe optional `plonky3` feature exposes the packed value trait and requires `alloc`.\n");
+    }
+    files.push(("README.md", readme));
+    let file_hashes = files
+        .iter()
+        .map(|(name, contents)| (*name, hex_digest(contents.as_bytes())))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let provenance = serde_json::json!({
+        "verification_status": if manifest.is_some() { "verified" } else { "unverified" },
+        "generator_revision": revision,
+        "config": input,
+        "config_sha256": hex_digest(input.as_bytes()),
+        "ir_manifest": manifest,
+        "files": file_hashes,
+    });
+    files.push(("PROVENANCE.json", format!("{provenance:#}\n")));
+    let parent = out
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(Error::environment)?;
+    if out.exists() {
+        return Err(Error::environment(format!(
+            "{} already exists",
+            out.display()
+        )));
+    }
+    let stage = tempfile::tempdir_in(parent).map_err(Error::environment)?;
+    write_crate(stage.path(), &files).map_err(Error::environment)?;
+    fs::rename(stage.path(), out).map_err(Error::environment)?;
+    println!("wrote {} ({} file(s))", out.display(), files.len());
+    Ok(())
 }
