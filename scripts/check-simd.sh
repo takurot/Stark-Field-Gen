@@ -30,6 +30,8 @@ trap 'rm -r "$scratch"' EXIT
 model="StarkFieldGen/IR/$module.lean"
 vectors="test/conformance/$module.lean"
 runner="test/conformance/$backend.rs"
+inventory=test/conformance/instructions.tsv
+packing=generator/templates/babybear/packing.rs
 flags=(--edition=2021 -D warnings -C opt-level=2 --target "$target")
 revision=$(git rev-parse HEAD)
 hash() {
@@ -41,6 +43,8 @@ runner_hash() {
 model_sha=$(hash "$model")
 runner_sha=$(runner_hash)
 vectors_source_sha=$(hash "$vectors")
+inventory_sha=$(hash "$inventory")
+packing_sha=$(hash "$packing")
 
 lake build "StarkFieldGen.IR.$module" >&2
 lake env lean --run "$vectors" >"$scratch/vectors.tsv"
@@ -48,6 +52,16 @@ if [[ ! -s "$scratch/vectors.tsv" ]]; then
     printf 'Lean emitted no %s reference cases\n' "$backend" >&2
     exit 1
 fi
+LC_ALL=C awk -F '\t' -v backend="$backend" '$1 == backend {print $2}' "$inventory" \
+    | LC_ALL=C sort >"$scratch/expected"
+cut -f 1 "$scratch/vectors.tsv" | LC_ALL=C sort -u >"$scratch/actual"
+if [[ ! -s "$scratch/expected" ]] || ! cmp -s "$scratch/expected" "$scratch/actual"; then
+    printf '%s reference cases do not match the instruction inventory\n' "$backend" >&2
+    exit 1
+fi
+features=$(awk -F '\t' -v backend="$backend" '$1 == backend {print $3}' "$inventory" \
+    | LC_ALL=C sort -u | jq -Rsc 'split("\n") | map(select(length > 0))')
+instructions=$(jq -Rsc 'split("\n") | map(select(length > 0))' <"$scratch/actual")
 rustc "${flags[@]}" "$runner" -o "$scratch/runner"
 cases=$("$scratch/runner" <"$scratch/vectors.tsv")
 rows=$(wc -l <"$scratch/vectors.tsv")
@@ -56,18 +70,22 @@ if [[ ! "$cases" =~ ^[1-9][0-9]*$ ]] || (( cases != rows )); then
     exit 1
 fi
 if [[ "$model_sha" != "$(hash "$model")" || "$runner_sha" != "$(runner_hash)" ||
-    "$vectors_source_sha" != "$(hash "$vectors")" || "$revision" != "$(git rev-parse HEAD)" ]]; then
+    "$vectors_source_sha" != "$(hash "$vectors")" || "$revision" != "$(git rev-parse HEAD)" ||
+    "$inventory_sha" != "$(hash "$inventory")" || "$packing_sha" != "$(hash "$packing")" ]]; then
     printf '%s conformance inputs changed during the run\n' "$backend" >&2
     exit 1
 fi
 
 jq -n \
     --arg backend "$backend" --arg target "$target" \
+    --argjson features "$features" --argjson instructions "$instructions" \
+    --arg inventory "$inventory_sha" --arg packing "$packing_sha" \
     --arg model "$model_sha" --arg intrinsics "$runner_sha" \
     --arg fixture "$(hash "$scratch/vectors.tsv")" --arg vectors_source "$vectors_source_sha" \
     --arg rustc "$rustc_version" --arg revision "$revision" --argjson cases "$cases" \
     --args '{
-        schema_version: 1, backend: $backend, target: $target, cpu_features: [$backend],
+        schema_version: 2, backend: $backend, target: $target, cpu_features: $features,
+        instructions: $instructions, inventory_sha256: $inventory, packing_sha256: $packing,
         model_sha256: $model, intrinsics_sha256: $intrinsics, fixture_sha256: $fixture,
         fixture_source_sha256: $vectors_source, cases: $cases, rustc: $rustc,
         rustc_flags: $ARGS.positional, revision: $revision

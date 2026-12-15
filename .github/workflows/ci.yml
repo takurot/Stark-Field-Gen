@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   lean:
+    needs: simd-conformance
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -51,6 +52,23 @@ jobs:
           cargo build +1.99.0 --locked --lib --no-default-features --target riscv32im-unknown-none-elf \
             --manifest-path target/configured-babybear/Cargo.toml
 
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: conformance-*
+          path: target/conformance
+          merge-multiple: true
+      - name: Select packing using current native conformance
+        run: |
+          sed 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+            examples/babybear-fallback.toml > target/babybear-native.toml
+          cargo run --locked -- generate --config target/babybear-native.toml \
+            --conformance-dir target/conformance --out target/native-babybear
+          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-babybear/PROVENANCE.json
+          export SFG_EXPECT_PACKING_WIDTH=1 RUSTFLAGS='-C target-feature=+avx,-avx2'
+          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib
+          export SFG_EXPECT_PACKING_WIDTH=8 RUSTFLAGS='-C target-feature=+avx2'
+          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib
+
   simd-conformance:
     strategy:
       matrix:
@@ -67,11 +85,11 @@ jobs:
           auto-config: false
           use-mathlib-cache: true
       - run: rustup show active-toolchain || rustup toolchain install
-      - run: scripts/check-simd.sh ${{ matrix.backend }} target/conformance.json
+      - run: scripts/check-simd.sh ${{ matrix.backend }} target/${{ matrix.backend }}.json
       - uses: actions/upload-artifact@v7
         with:
           name: conformance-${{ matrix.backend }}
-          path: target/conformance.json
+          path: target/${{ matrix.backend }}.json
           if-no-files-found: error
 
   rust:

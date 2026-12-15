@@ -4,17 +4,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use stark_field_gen::config::{valid_package_name, Config};
+use stark_field_gen::backend::{approve_packing, ApprovedBackend, Backend};
+use stark_field_gen::config::{valid_package_name, Architecture, Config};
 use stark_field_gen::manifest::{bundled_babybear_mul, collate, hex_digest, P0_REQUIRED};
 use stark_field_gen::print::{
-    print_babybear_constants, print_crate, print_package, CONSTANT_TESTS, PACKING,
+    print_babybear_constants, print_crate, print_package, print_packing, CONSTANT_TESTS,
 };
 
 use verify::Error;
 
 const USAGE: &str = "usage: stark-field-gen validate-config --config <path>\n\
                      stark-field-gen verify --config <path>\n\
-                     stark-field-gen generate --config <path> --out <dir> [--allow-unverified]\n\
+                     stark-field-gen generate --config <path> --out <dir> [--allow-unverified] [--conformance-dir <dir>]\n\
                      stark-field-gen generate --manifest <dir> --repo <path> --rev <rev> \
                      --out <dir> [--name <crate-name>]\n\
                      Phase 0 trusts the manifest's provenance: it does not check that the \
@@ -136,15 +137,43 @@ fn validate_or_verify(args: &[&str], verify: bool) -> Result<(), Error> {
     Ok(())
 }
 
+fn approved_packing(config: &Config, dir: &Path, revision: &str) -> Vec<ApprovedBackend> {
+    config
+        .targets
+        .architectures
+        .iter()
+        .filter_map(|arch| {
+            let backend = match arch {
+                Architecture::Avx2 => Backend::Avx2,
+                Architecture::Neon => Backend::Neon,
+                Architecture::Avx512 | Architecture::Fallback => return None,
+            };
+            let path = dir.join(backend.record_name());
+            let record = fs::read(&path).map_err(|error| error.to_string());
+            match record.and_then(|record| {
+                approve_packing(backend, revision, &record).map_err(str::to_owned)
+            }) {
+                Ok(approved) => Some(approved),
+                Err(error) => {
+                    eprintln!("excluding {arch:?} packing: {}: {error}", path.display());
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
 fn generate_configured(args: &[&str]) -> Result<(), Error> {
     let mut config_path = None;
     let mut out = None;
     let mut allow_unverified = false;
+    let mut conformance_dir = None;
     let mut args = args.iter().copied();
     while let Some(arg) = args.next() {
         let slot = match arg {
             "--config" => &mut config_path,
             "--out" => &mut out,
+            "--conformance-dir" => &mut conformance_dir,
             "--allow-unverified" if !allow_unverified => {
                 allow_unverified = true;
                 continue;
@@ -166,7 +195,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
     let out = Path::new(out.ok_or_else(|| Error::config("--out is required"))?);
     let (input, config) =
         read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
-    verify::require_scalar_babybear(&config)?;
+    verify::require_babybear(&config, conformance_dir.is_some())?;
 
     let (revision, manifest, ops, constants) = match verify::run(input.as_bytes()) {
         Ok(verified) => (
@@ -188,6 +217,10 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
             )
         }
         Err(error) => return Err(error),
+    };
+    let approved = match (conformance_dir, revision.as_deref()) {
+        (Some(dir), Some(rev)) => approved_packing(&config, Path::new(dir), rev),
+        _ => Vec::new(),
     };
     let mut files = print_package(
         &config.package.name,
@@ -212,7 +245,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         lib.push_str("\npub mod packing;\n\n");
         lib.push_str(&print_babybear_constants(&constants));
         files.push(("src/constants_tests.rs", CONSTANT_TESTS.into()));
-        files.push(("src/packing.rs", PACKING.into()));
+        files.extend(print_packing(&approved));
     } else {
         lib.insert_str(
             0,
@@ -237,6 +270,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         "config": input,
         "config_sha256": hex_digest(input.as_bytes()),
         "ir_manifest": manifest,
+        "packing_conformance": approved.iter().map(ApprovedBackend::provenance).collect::<Vec<_>>(),
         "files": file_hashes,
     });
     files.push(("PROVENANCE.json", format!("{provenance:#}\n")));

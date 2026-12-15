@@ -57,6 +57,12 @@ The generated fallback uses `packing::BabyBear` as its width-one `Packing`
 type. The AVX2 and NEON register conversion methods are available only when
 their corresponding `target_feature` and architecture are enabled.
 
+For native packing, request `avx2` or `neon` alongside `fallback` and pass
+`--conformance-dir <dir>` with `avx2.json` or `neon.json` from this revision's
+successful native CI jobs. The generated alias selects a native packed type when
+the build target and all required CPU features match the record. The current
+generated arithmetic is scalar Montgomery multiplication.
+
 ## Roadmap
 
 | Phase | Scope |

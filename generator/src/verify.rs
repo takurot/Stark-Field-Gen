@@ -45,12 +45,20 @@ pub struct Verified {
 }
 
 pub fn require_scalar_babybear(config: &Config) -> Result<(), Error> {
+    require_babybear(config, false)
+}
+
+pub fn require_babybear(config: &Config, allow_native_packing: bool) -> Result<(), Error> {
     if config.field.modulus != BABYBEAR_MUL.modulus {
         return Err(Error::verification(
             "no certificates are available for field.modulus",
         ));
     }
-    if config.targets.architectures != [Architecture::Fallback] {
+    let architectures = &config.targets.architectures;
+    let supports_packing = allow_native_packing
+        && architectures.contains(&Architecture::Fallback)
+        && !architectures.contains(&Architecture::Avx512);
+    if architectures != &[Architecture::Fallback] && !supports_packing {
         return Err(Error::verification(
             "only fallback has certificates for targets.architectures",
         ));

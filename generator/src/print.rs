@@ -3,6 +3,7 @@
 //! Each instruction becomes one `let` with the fixed template of its op from
 //! `docs/SIMDIR.md`, in program order, with no optimization or reordering (SPEC §2, stage 4).
 
+use crate::backend::{self, ApprovedBackend};
 use crate::ir::{Hex, Op, Operand, Ty};
 use crate::manifest::{BabyBearConstants, Collated};
 
@@ -177,7 +178,20 @@ fn locked_field<'a>(line: &'a str, field: &str) -> Option<&'a str> {
         .strip_suffix('"')
 }
 
-pub const PACKING: &str = include_str!("../templates/babybear/packing.rs");
+pub fn print_packing(backends: &[ApprovedBackend]) -> Vec<(&'static str, String)> {
+    let (selection, build) = backend::print_selection(backends);
+    let mut files = vec![
+        (
+            "src/packing.rs",
+            include_str!("../templates/babybear/packing.rs").into(),
+        ),
+        ("src/packing_backend.rs", selection),
+    ];
+    if let Some(build) = build {
+        files.push(("build.rs", build));
+    }
+    files
+}
 
 pub const CONSTANT_TESTS: &str = include_str!("../templates/babybear/constants_tests.rs");
 
