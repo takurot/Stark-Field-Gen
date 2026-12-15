@@ -38,7 +38,7 @@ exit 91
 WRAPPER
 chmod +x "$root/wrapper"
 printf '[build]\nrustc-wrapper = "%s"\n' "$root/wrapper" > "$root/foreign/.cargo/config.toml"
-RUSTC_WRAPPER="$root/wrapper" TMPDIR="$root/foreign/temp" audit "$root/foreign/second"
+RUSTUP_TOOLCHAIN=sfg-untrusted-toolchain RUSTC_WRAPPER="$root/wrapper" TMPDIR="$root/foreign/temp" audit "$root/foreign/second"
 test ! -e "$root/invoked"
 diff -r "$root/first" "$root/foreign/second"
 

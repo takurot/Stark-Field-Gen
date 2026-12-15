@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -80,9 +81,12 @@ pub fn run(args: &[&str]) -> Result<(), Error> {
             "generator revision changed during verification",
         ));
     }
+    let home = std::env::home_dir().ok_or_else(|| Error::environment("HOME is unavailable"))?;
+    let home = home.canonicalize().map_err(Error::environment)?;
+    require_trusted_ancestry(&home)?;
     let temp = tempfile::Builder::new()
-        .prefix("stark-field-gen-audit-")
-        .tempdir_in("/tmp")
+        .prefix(".stark-field-gen-audit-")
+        .tempdir_in(&home)
         .map_err(Error::environment)?;
     let root = temp.path().canonicalize().map_err(Error::environment)?;
     let regenerated = root.join("regenerated");
@@ -225,6 +229,20 @@ fn same_object(a: &Stat, b: &Stat) -> io::Result<()> {
     }
 }
 
+fn require_trusted_ancestry(home: &Path) -> Result<(), Error> {
+    let owner = rustix::process::geteuid().as_raw();
+    for dir in home.ancestors() {
+        let metadata = fs::metadata(dir).map_err(Error::environment)?;
+        if metadata.mode() & 0o022 != 0 || (metadata.uid() != owner && metadata.uid() != 0) {
+            return Err(Error::environment(format!(
+                "audit isolation requires a protected ancestor at {}",
+                dir.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn test_copy(repo: &Path, root: &Path, copy: &Path) -> Result<(), Error> {
     for dir in copy.ancestors() {
         for config in [".cargo/config", ".cargo/config.toml"] {
@@ -241,21 +259,8 @@ fn test_copy(repo: &Path, root: &Path, copy: &Path) -> Result<(), Error> {
             }
         }
     }
-    let tool = |name: &str| {
-        let output = Command::new("rustup")
-            .current_dir(repo)
-            .args(["which", name])
-            .output()
-            .map_err(Error::environment)?;
-        let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-        if output.status.success() && path.is_absolute() {
-            Ok(path)
-        } else {
-            Err(Error::environment(format!(
-                "cannot locate the trusted {name}"
-            )))
-        }
-    };
+    let tool =
+        |name: &str| crate::provenance::pinned_rust_tool(repo, name).map_err(Error::environment);
     let status = Command::new(tool("cargo")?)
         .current_dir(copy)
         .env_clear()

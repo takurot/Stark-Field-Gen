@@ -71,8 +71,30 @@ pub fn lean_inputs(repo: &Path) -> Result<Value, String> {
     }))
 }
 
+pub fn pinned_rust_tool(repo: &Path, name: &str) -> Result<std::path::PathBuf, String> {
+    let toolchain: toml::Value = toml::from_str(include_str!("../../rust-toolchain.toml"))
+        .map_err(|error| error.to_string())?;
+    let channel = toolchain
+        .get("toolchain")
+        .and_then(|value| value.get("channel"))
+        .and_then(toml::Value::as_str)
+        .ok_or("rust-toolchain.toml omits toolchain.channel")?;
+    let output = Command::new("rustup")
+        .current_dir(repo)
+        .args(["which", "--toolchain", channel, name])
+        .output()
+        .map_err(|error| error.to_string())?;
+    let path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    if output.status.success() && path.is_absolute() {
+        Ok(path)
+    } else {
+        Err(format!("cannot locate {name} for Rust {channel}"))
+    }
+}
+
 fn rustc(repo: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("rustc")
+    let tool = pinned_rust_tool(repo, "rustc").unwrap_or_else(|_| "rustc".into());
+    let output = Command::new(tool)
         .args(args)
         .current_dir(repo)
         .output()

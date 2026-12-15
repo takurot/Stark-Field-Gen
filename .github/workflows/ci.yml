@@ -47,6 +47,7 @@ jobs:
           chmod 700 "$scratch/foreign-home"
           ln -s "$(command -v git)" "$scratch/bin/git"
           ln -s "$(command -v rustc)" "$scratch/bin/rustc"
+          ln -s "$(command -v rustup)" "$scratch/bin/rustup"
           cat > "$scratch/bin/lake" <<'EOF'
           #!/bin/sh
           [ "$1" = "--version" ]
