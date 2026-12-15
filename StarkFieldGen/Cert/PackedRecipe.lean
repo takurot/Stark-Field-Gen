@@ -107,7 +107,7 @@ theorem avx2Recipe_correct {p mu : ℕ} (h : Params p mu) (kind : PackedRecipeKi
     refine ⟨Interleave.avx2_correct a b, ?_⟩
     intro invalid
     unfold Interleave.avx2
-    split <;> first | rfl | exact (invalid (by decide)).elim
+    split <;> first | rfl | exact (invalid (by unfold Interleave.validBlock; decide)).elim
 
 theorem neonRecipe_correct {p mu : ℕ} (h : Params p mu) (kind : PackedRecipeKind) :
     PackedRecipe.NeonCorrect p kind ⟨kind, p, mu⟩ := by
@@ -132,6 +132,6 @@ theorem neonRecipe_correct {p mu : ℕ} (h : Params p mu) (kind : PackedRecipeKi
     refine ⟨Interleave.neon_correct a b, ?_⟩
     intro invalid
     unfold Interleave.neon
-    split <;> first | rfl | exact (invalid (by decide)).elim
+    split <;> first | rfl | exact (invalid (by unfold Interleave.validBlock; decide)).elim
 
 end StarkFieldGen
