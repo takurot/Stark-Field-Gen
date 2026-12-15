@@ -141,11 +141,11 @@ against the same configuration bytes it passed to Lean. The configured manifest 
 `generator` as hex strings. `twoAdicGenerators` contains one hex string per exponent,
 from zero through the numeric `twoAdicity`. Configured generation requires this table.
 
-`stark-field-gen generate --manifest <dir> --repo <path> --rev <rev> --out <dir>` prints a crate only if the manifest passes these checks (`generator/src/manifest.rs`), and otherwise exits with code 1 and writes nothing:
+`stark-field-gen print-poc --manifest <dir> --repo <path> --rev <rev> --out <dir>` prints a crate only if the manifest passes these checks (`generator/src/manifest.rs`), and otherwise exits with code 1 and writes nothing:
 
 - `manifest.json` and each IR file are regular files, not symlinks, and `<dir>/ir` is not a symlink. Wherever the schema has an object, an array is refused.
 - The format and version fields match the ones above, `generatorRev` equals `--rev`, and `inputsDigest` equals the digest of the inputs in `--repo`.
 - Every entry, whether the crate needs it or not, has a known `op`, `rep`, and `backend`, exactly the constants of its representation in order, and an `ir` of exactly `ir/<cert>.json`, where `cert` is non-empty and has no `/`, `\`, or NUL. No two entries share a key.
 - Each operation the crate needs has an entry, its IR file has the recorded `irDigest`, is well typed, and has the expected signature.
 
-In Phase 0 the generator trusts the provenance of the manifest it is given. The checks above tie the manifest to the inputs and the revision, but nothing checks that `lake build` and `axiomcheck` passed on those inputs, or that `lake exe manifest` wrote the files. The supported path is `scripts/pipeline.sh`, which builds and audits the proofs in Lean, writes the manifest, and then runs the generator on it. Checking the provenance of a reused manifest is Phase 1 work.
+In Phase 0 the generator trusts the provenance of the manifest it is given. The checks above tie the manifest to the inputs and the revision, but nothing checks that `lake build` and `axiomcheck` passed on those inputs, or that `lake exe manifest` wrote the files. The supported path is `scripts/pipeline.sh`, which builds and audits the proofs in Lean, writes the manifest, and then runs the generator on it. The configured CLI authenticates its local cache before reusing a manifest.

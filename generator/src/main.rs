@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod cache;
 mod verify;
 
 use std::fs;
@@ -15,7 +17,7 @@ use verify::Error;
 const USAGE: &str = "usage: stark-field-gen validate-config --config <path>\n\
                      stark-field-gen verify --config <path>\n\
                      stark-field-gen generate --config <path> --out <dir> [--allow-unverified]\n\
-                     stark-field-gen generate --manifest <dir> --repo <path> --rev <rev> \
+                     stark-field-gen print-poc --manifest <dir> --repo <path> --rev <rev> \
                      --out <dir> [--name <crate-name>]\n\
                      Phase 0 trusts the manifest's provenance: it does not check that the \
                      proofs were built and audited.\n\
@@ -30,8 +32,8 @@ struct Args {
 }
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
-    let ["generate", rest @ ..] = &args.iter().map(String::as_str).collect::<Vec<_>>()[..] else {
-        return Err("expected the subcommand `generate`".into());
+    let ["print-poc", rest @ ..] = &args.iter().map(String::as_str).collect::<Vec<_>>()[..] else {
+        return Err("expected a supported subcommand".into());
     };
     let (mut manifest, mut repo, mut rev, mut out, mut name) = (None, None, None, None, None);
     let mut it = rest.iter();
@@ -80,7 +82,7 @@ fn main() -> ExitCode {
     let configured = match args.as_slice() {
         ["validate-config", rest @ ..] => Some(validate_or_verify(rest, false)),
         ["verify", rest @ ..] => Some(validate_or_verify(rest, true)),
-        ["generate", rest @ ..] if rest.contains(&"--config") => Some(generate_configured(rest)),
+        ["generate", rest @ ..] => Some(generate_configured(rest)),
         _ => None,
     };
     if let Some(result) = configured {
@@ -130,7 +132,7 @@ fn validate_or_verify(args: &[&str], verify: bool) -> Result<(), Error> {
     let (input, config) = read_config(path)?;
     if verify {
         verify::require_scalar_babybear(&config)?;
-        let result = verify::run(input.as_bytes())?;
+        let result = verify::run(input.as_bytes(), true)?;
         println!("{}", result.manifest);
     }
     Ok(())
@@ -168,7 +170,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
     verify::require_scalar_babybear(&config)?;
 
-    let (revision, manifest, ops, constants) = match verify::run(input.as_bytes()) {
+    let (revision, manifest, ops, constants) = match verify::run(input.as_bytes(), false) {
         Ok(verified) => (
             Some(verified.revision),
             Some(verified.manifest),

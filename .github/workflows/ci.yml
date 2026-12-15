@@ -32,7 +32,31 @@ jobs:
         run: scripts/pipeline.sh
       - name: Configured BabyBear crate
         run: |
-          cargo run --locked -- generate --config examples/babybear-fallback.toml --out target/configured-babybear
+          mkdir -p target
+          cargo run --locked -- verify --config examples/babybear-fallback.toml > target/verified-manifest.json
+          scratch=$(mktemp -d)
+          mkdir "$scratch/bin" "$scratch/foreign-home"
+          chmod 700 "$scratch/foreign-home"
+          ln -s "$(command -v git)" "$scratch/bin/git"
+          cat > "$scratch/bin/lake" <<'EOF'
+          #!/bin/sh
+          [ "$1" = "--version" ]
+          EOF
+          chmod +x "$scratch/bin/lake"
+          PATH="$scratch/bin" target/debug/stark-field-gen generate --config examples/babybear-fallback.toml --out target/configured-babybear
+          jq -e --slurpfile verified target/verified-manifest.json \
+            '.verification_status == "verified" and .ir_manifest == $verified[0]' target/configured-babybear/PROVENANCE.json
+          mkdir -m 700 "$scratch/foreign-home/.stark-field-gen-cache-v1"
+          for record in "$HOME"/.stark-field-gen-cache-v1/*; do
+            if [ "${record##*/}" != issuer ]; then
+              cp -p "$record" "$scratch/foreign-home/.stark-field-gen-cache-v1/"
+            fi
+          done
+          code=0
+          HOME="$scratch/foreign-home" PATH="$scratch/bin" target/debug/stark-field-gen generate \
+            --config examples/babybear-fallback.toml --out target/foreign-cache || code=$?
+          test "$code" -eq 1
+          test ! -e target/foreign-cache
           cargo test --locked --all-features --manifest-path target/configured-babybear/Cargo.toml
 
   simd-conformance:

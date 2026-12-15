@@ -38,8 +38,9 @@ cargo run --locked -- generate --config examples/babybear-fallback.toml --out ta
 cargo test --locked --manifest-path target/babybear-fallback/Cargo.toml
 ```
 
-`verify` prints the checked IR manifest. `generate` runs the proof and axiom checks for
-each invocation. It accepts `--allow-unverified` to emit the bundled multiplication IR
+`verify` runs the proof and axiom checks and prints the checked IR manifest. On Linux and macOS,
+`generate` can reuse an authenticated record from the private `~/.stark-field-gen-cache-v1` directory. The cache binds the record to the host, revision, IR format, and proof inputs. A missing or
+invalid record triggers verification. It accepts `--allow-unverified` to emit the bundled multiplication IR
 with an explicit warning if verification fails. Use `validate-config --config <path>`
 to check settings without invoking Lean.
 
@@ -67,6 +68,6 @@ cargo test --workspace --locked
 scripts/pipeline.sh  # proofs, manifest, generated crate in target/generated/, its tests
 ```
 
-In Phase 0, `stark-field-gen generate` trusts the provenance of the manifest it reads. `scripts/pipeline.sh` is the supported path, because it builds and audits the proofs before it writes the manifest. See "Collation" in [docs/SIMDIR.md](docs/SIMDIR.md).
+For the Phase 0 pipeline, `stark-field-gen print-poc` trusts the provenance of the manifest it reads. `scripts/pipeline.sh` is the supported path, because it builds and audits the proofs before it writes the manifest. See "Collation" in [docs/SIMDIR.md](docs/SIMDIR.md).
 
 Toolchains are pinned in `lean-toolchain` (Lean 4 v4.34.1, Mathlib v4.34.1 in `lake-manifest.json`) and `rust-toolchain.toml` (Rust 1.99.0).

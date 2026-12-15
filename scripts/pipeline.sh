@@ -12,6 +12,6 @@ rev="${SFG_GENERATOR_REV:-$(git rev-parse HEAD)}"
 lake build
 lake exe axiomcheck
 lake exe manifest "$out/manifest"
-cargo run --locked --quiet -p stark-field-gen -- generate \
+cargo run --locked --quiet -p stark-field-gen -- print-poc \
   --manifest "$out/manifest" --repo . --rev "$rev" --out "$out/verified-babybear"
 cargo test --locked --manifest-path "$out/verified-babybear/Cargo.toml"
