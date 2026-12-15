@@ -51,7 +51,8 @@ macro_rules! compare_extension {
                 <Upstream as BinomiallyExtendable<$d>>::binomial_algebra_id()
             );
             assert!(<BabyBear as BinomiallyExtendable<$d>>::EXT_GENERATOR
-                .into_iter()
+                .iter()
+                .copied()
                 .zip(<Upstream as BinomiallyExtendable<$d>>::EXT_GENERATOR)
                 .all(|(a, b)| same(a, b)));
             let adicity = <BabyBear as HasTwoAdicBinomialExtension<$d>>::EXT_TWO_ADICITY;
@@ -62,7 +63,8 @@ macro_rules! compare_extension {
             for k in 0..=adicity {
                 assert!(
                     <BabyBear as HasTwoAdicBinomialExtension<$d>>::ext_two_adic_generator(k)
-                        .into_iter()
+                        .iter()
+                        .copied()
                         .zip(
                             <Upstream as HasTwoAdicBinomialExtension<$d>>::ext_two_adic_generator(
                                 k

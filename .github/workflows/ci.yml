@@ -74,6 +74,11 @@ jobs:
           test "$code" -eq 1
           test ! -e target/foreign-cache
           rustup run 1.99.0 cargo test --locked --all-features --manifest-path target/configured-babybear/Cargo.toml
+      - name: Generated BabyBear Rust 2015 compatibility
+        run: |
+          sed 's/^edition = "2021"/edition = "2015"/' examples/babybear-fallback.toml > target/babybear-2015.toml
+          cargo run --locked -- generate --config target/babybear-2015.toml --out target/babybear-2015
+          cargo test --locked --all-features --manifest-path target/babybear-2015/Cargo.toml
       - name: Generated BabyBear AVX2 register conversions
         env:
           RUSTFLAGS: -C target-feature=+avx2

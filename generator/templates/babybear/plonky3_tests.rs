@@ -53,7 +53,7 @@ fn serde_and_raw_bytes_match_pinned_upstream() {
             bincode::deserialize::<Upstream>(&ours_binary).unwrap(),
             theirs
         );
-        assert!(ours.into_bytes().into_iter().eq(theirs.into_bytes()));
+        assert!(IntoIterator::into_iter(ours.into_bytes()).eq(theirs.into_bytes()));
     }
     let outside = serde_json::Value::from(crate::MODULUS);
     assert!(serde_json::from_value::<BabyBear>(outside.clone()).is_err());

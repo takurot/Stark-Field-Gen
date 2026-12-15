@@ -97,7 +97,7 @@ fn main() {
     } else if cfg!(target_arch = "x86_64") && upstream_width == 8 {
         "avx2"
     } else {
-        panic!("unsupported upstream packing width {upstream_width}");
+        panic!("unsupported upstream packing width {}", upstream_width);
     };
     assert_eq!(BACKEND_ID, expected);
     assert_eq!(upstream_backend, expected);

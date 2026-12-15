@@ -31,7 +31,13 @@ fn canonical(s: u32) -> u128 {
 
 fn check(a: u32, b: u32) {
     let out = mul(a, b);
-    assert!(out < MODULUS, "mul({a:#x}, {b:#x}) = {out:#x} is not below p");
+    assert!(
+        out < MODULUS,
+        "mul({:#x}, {:#x}) = {:#x} is not below p",
+        a,
+        b,
+        out
+    );
     assert_eq!(
         canonical(out),
         canonical(a) * canonical(b) % P,
