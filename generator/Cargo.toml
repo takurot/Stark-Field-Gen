@@ -16,4 +16,4 @@ tempfile = "3"
 [target.'cfg(unix)'.dependencies]
 getrandom = "0.4"
 hmac = "0.13"
-rustix = { version = "1.1", features = ["fs"] }
+rustix = { version = "1.1", features = ["fs", "process"] }
