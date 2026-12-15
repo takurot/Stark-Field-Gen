@@ -120,6 +120,8 @@ jobs:
           grep -F 'test packing::differential_tests::packed_differential ... ok' target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/native-avx2.log
+      - name: Audit reproducibility and isolation
+        run: scripts/check-audit.sh target/debug/stark-field-gen target/babybear-native.toml target/conformance
       - name: Compile a consumer pinned to p3-field 0.8.0
         env:
           RUSTFLAGS: -C target-feature=+avx2

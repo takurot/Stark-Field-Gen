@@ -1,4 +1,6 @@
 #[cfg(unix)]
+mod audit;
+#[cfg(unix)]
 mod cache;
 mod provenance;
 mod verify;
@@ -22,6 +24,7 @@ use verify::Error;
 const USAGE: &str = "usage: stark-field-gen validate-config --config <path>\n\
                      stark-field-gen verify --config <path>\n\
                      stark-field-gen generate --config <path> --out <dir> [--allow-unverified] [--conformance-dir <dir>]\n\
+                     stark-field-gen audit --crate <dir> --config <path> --generator-rev <rev> [--conformance-dir <dir>]\n\
                      stark-field-gen print-poc --manifest <dir> --repo <path> --rev <rev> \
                      --out <dir> [--name <crate-name>]\n\
                      Phase 0 trusts the manifest's provenance: it does not check that the \
@@ -88,6 +91,10 @@ fn main() -> ExitCode {
         ["validate-config", rest @ ..] => Some(validate_or_verify(rest, false)),
         ["verify", rest @ ..] => Some(validate_or_verify(rest, true)),
         ["generate", rest @ ..] => Some(generate_configured(rest)),
+        #[cfg(unix)]
+        ["audit", rest @ ..] => Some(audit::run(rest)),
+        #[cfg(not(unix))]
+        ["audit", ..] => Some(Err(Error::environment("audit requires a Unix host"))),
         _ => None,
     };
     if let Some(result) = configured {
@@ -218,36 +225,54 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
     verify::require_babybear(&config)?;
 
-    let (revision, manifest, ops, constants, extensions, audit, lean_inputs) =
-        match verify::run(input.as_bytes(), false) {
-            Ok(verified) => (
-                Some(verified.revision),
-                Some(verified.manifest),
-                verified.ops,
-                Some(verified.constants),
-                verified.extensions,
-                Some(verified.audit),
-                Some(verified.lean_inputs),
-            ),
-            Err(error) if allow_unverified => {
-                eprintln!(
-                    "warning: generating unverified output after {}",
-                    error.message
-                );
-                (
-                    None,
-                    None,
-                    vec![bundled_babybear_mul().map_err(Error::verification)?],
-                    None,
-                    Vec::new(),
-                    None,
-                    None,
-                )
-            }
-            Err(error) => return Err(error),
-        };
+    let verified = verify::run(input.as_bytes(), false);
+    write_configured(
+        &input,
+        &config,
+        conformance_dir.map(Path::new),
+        out,
+        verified,
+        allow_unverified,
+    )
+}
+
+fn write_configured(
+    input: &str,
+    config: &Config,
+    conformance_dir: Option<&Path>,
+    out: &Path,
+    verified: Result<verify::Verified, Error>,
+    allow_unverified: bool,
+) -> Result<(), Error> {
+    let (revision, manifest, ops, constants, extensions, audit, lean_inputs) = match verified {
+        Ok(verified) => (
+            Some(verified.revision),
+            Some(verified.manifest),
+            verified.ops,
+            Some(verified.constants),
+            verified.extensions,
+            Some(verified.audit),
+            Some(verified.lean_inputs),
+        ),
+        Err(error) if allow_unverified => {
+            eprintln!(
+                "warning: generating unverified output after {}",
+                error.message
+            );
+            (
+                None,
+                None,
+                vec![bundled_babybear_mul().map_err(Error::verification)?],
+                None,
+                Vec::new(),
+                None,
+                None,
+            )
+        }
+        Err(error) => return Err(error),
+    };
     let approved = match (conformance_dir, revision.as_deref()) {
-        (Some(dir), Some(rev)) => approved_packing(&config, Path::new(dir), rev, &ops),
+        (Some(dir), Some(rev)) => approved_packing(config, dir, rev, &ops),
         _ => Vec::new(),
     };
     let mut files = print_package(
