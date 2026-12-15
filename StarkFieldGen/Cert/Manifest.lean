@@ -114,7 +114,8 @@ def babyBearConstants : Lean.Json := Lean.Json.mkObj [
     ("twoAdicGenerators", .arr (BabyBear.twoAdicGenerators.map (Lean.Json.str ∘ hexNat)).toArray)]
 
 private def extensionJson {degree w : ℕ} (data : BabyBear.ExtensionData degree w) : Json :=
-  let coefficients (values : List ℕ) : Json := .arr (values.map (hexNat ∘ BabyBear.encode)).toArray
+  let coefficients (values : List ℕ) : Json :=
+    .arr (values.map (Json.str ∘ hexNat ∘ BabyBear.encode)).toArray
   .mkObj [
     ("degree", Lean.toJson degree),
     ("w", hexNat (BabyBear.encode w)),
