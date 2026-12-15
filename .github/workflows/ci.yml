@@ -351,7 +351,9 @@ jobs:
           print(f"\nShard test times totaled {sum(row[3] for row in shards):.3f} seconds")
           print(f"\nLongest shard ran for {max(row[3] for row in shards):.3f} seconds")
           for backend in ("avx2", "neon", "fallback"):
-              reports = list(Path(f"evidence/benchmarks/babybear-benchmark-{backend}").rglob("result.md"))
+              attempts = Path("evidence/benchmarks").glob(f"babybear-benchmark-{backend}-*")
+              latest = max(attempts, key=lambda path: int(path.name.rsplit("-", 1)[1]))
+              reports = list(latest.rglob("result.md"))
               assert len(reports) == 1, backend
               report = reports[0].read_text()
               assert report.count("| PASS |") == 5 and "| FAIL |" not in report, backend
