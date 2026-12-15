@@ -1,5 +1,9 @@
 use crate::MODULUS;
 
+#[cfg(test)]
+#[path = "differential_tests.rs"]
+mod differential_tests;
+
 #[path = "babybear_traits.rs"]
 mod babybear_traits;
 #[cfg(feature = "plonky3")]

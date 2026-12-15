@@ -348,6 +348,10 @@ pub fn print_packing(
         ),
         ("src/packing_backend.rs", selection),
         (
+            "src/differential_tests.rs",
+            include_str!("../templates/babybear/differential_tests.rs").into(),
+        ),
+        (
             "src/babybear_traits.rs",
             include_str!("../templates/babybear/babybear_traits.rs").into(),
         ),

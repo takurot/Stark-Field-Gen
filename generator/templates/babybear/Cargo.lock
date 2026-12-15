@@ -790,6 +790,7 @@ dependencies = [
  "p3-field",
  "p3-field-testing",
  "p3-matrix",
+ "proptest",
  "rand",
  "serde",
  "serde_json",
