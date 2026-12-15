@@ -212,6 +212,50 @@ jobs:
             scripts/check-babybear-unary.rs -o target/check-babybear-unary
           target/check-babybear-unary "$SHARD" "$SHARDS" | tee -a "$GITHUB_STEP_SUMMARY"
 
+  babybear-benchmark:
+    needs: lean
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: avx2
+            runner: ubuntu-latest
+            rustflags: -C target-cpu=x86-64-v3
+          - backend: neon
+            runner: ubuntu-24.04-arm
+            rustflags: -C target-cpu=generic -C target-feature=+neon
+          - backend: fallback
+            runner: ubuntu-latest
+            rustflags: -C target-cpu=x86-64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-babybear
+          path: target/native-babybear
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Measure median BabyBear throughput
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+          SFG_BENCH_BACKEND: ${{ matrix.backend }}
+        run: scripts/bench-babybear.sh target/native-babybear target/babybear-benchmark
+      - name: Publish throughput and gate results
+        if: always()
+        run: |
+          if test -f target/babybear-benchmark/result.md; then
+            cat target/babybear-benchmark/result.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: babybear-benchmark-${{ matrix.backend }}
+          path: |
+            target/babybear-benchmark/environment.txt
+            target/babybear-benchmark/criterion.log
+            target/babybear-benchmark/result.md
+            target/babybear-benchmark/target/criterion/**/new/*.json
+
   simd-conformance:
     strategy:
       matrix:
