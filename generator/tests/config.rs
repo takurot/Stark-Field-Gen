@@ -105,6 +105,12 @@ fn configured_generation_requires_verification_or_an_explicit_override() {
             .code(),
         Some(2)
     );
+    assert_eq!(
+        run(&["generate", "--manifest", out_path, "--out", out_path])
+            .status
+            .code(),
+        Some(2)
+    );
     let generated = run(&[args.as_slice(), &["--allow-unverified"]].concat());
     assert!(generated.status.success(), "{generated:?}");
 

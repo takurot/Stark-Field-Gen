@@ -1,12 +1,14 @@
 use std::fs;
+#[cfg(unix)]
+use std::io;
 use std::path::Path;
 use std::process::{Command, Output};
 
 use serde_json::Value;
 use stark_field_gen::config::{Architecture, Config};
 use stark_field_gen::manifest::{
-    collate_configured, configured_inputs_digest, BabyBearConstants, Collated, BABYBEAR_MUL,
-    P0_REQUIRED,
+    collate_configured, configured_inputs_digest, hex_digest, BabyBearConstants, Collated,
+    BABYBEAR_MUL, P0_REQUIRED,
 };
 
 pub struct Error {
@@ -72,7 +74,7 @@ pub fn require_babybear(config: &Config, allow_native_packing: bool) -> Result<(
     Ok(())
 }
 
-pub fn run(config: &[u8]) -> Result<Verified, Error> {
+pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let lake = |args: &[&str]| {
         let mut command = Command::new("lake");
@@ -82,7 +84,6 @@ pub fn run(config: &[u8]) -> Result<Verified, Error> {
             .env_remove("SFG_GENERATOR_REV");
         command
     };
-    checked(lake(&["--version"]), 4)?;
     let revision = checked(
         {
             let mut git = Command::new("git");
@@ -103,10 +104,29 @@ pub fn run(config: &[u8]) -> Result<Verified, Error> {
         .prefix("stark-field-gen-verify-")
         .tempdir()
         .map_err(Error::environment)?;
+    let output = temp.path().join("manifest");
+    let before = verification_key(&repo, &revision, config)?;
+    #[cfg(unix)]
+    let cache = crate::cache::Cache::open();
+    #[cfg(unix)]
+    if !fresh {
+        if let Some(bundle) = cache.as_ref().and_then(|cache| cache.load(&before)) {
+            let cached = temp.path().join("cached");
+            if bundle.restore(&cached).is_ok() {
+                if let Ok((verified, _)) = read_verified(&cached, &repo, &revision, config) {
+                    if verification_key(&repo, &revision, config)? == before {
+                        return Ok(verified);
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = fresh;
+
+    checked(lake(&["--version"]), 4)?;
     let config_file = temp.path().join("field_spec.toml");
     fs::write(&config_file, config).map_err(Error::environment)?;
-    let output = temp.path().join("manifest");
-    let before = configured_inputs_digest(&repo, config).map_err(Error::verification)?;
 
     checked(lake(&["-H", "build"]), 1)?;
     checked(lake(&["-H", "exe", "axiomcheck"]), 1)?;
@@ -115,14 +135,62 @@ pub fn run(config: &[u8]) -> Result<Verified, Error> {
         .args([&output, &config_file])
         .env("SFG_GENERATOR_REV", &revision);
     checked(manifest, 1)?;
-    let after = configured_inputs_digest(&repo, config).map_err(Error::verification)?;
-    if before != after {
+    if before != verification_key(&repo, &revision, config)? {
         return Err(Error::verification(
             "verification inputs changed while Lean was running",
         ));
     }
 
-    let collated = collate_configured(&output, &repo, &revision, P0_REQUIRED, config)
+    let (verified, manifest_bytes) = read_verified(&output, &repo, &revision, config)?;
+    if before != verification_key(&repo, &revision, config)? {
+        return Err(Error::verification(
+            "verification inputs changed during collation",
+        ));
+    }
+    #[cfg(unix)]
+    if let Some(cache) = cache {
+        let ir = verified
+            .ops
+            .iter()
+            .map(|op| {
+                let path = &op.entry.ir;
+                let name = path.strip_prefix("ir/").expect("collation checks IR paths");
+                fs::read(output.join(path)).map(|bytes| (name.to_owned(), bytes))
+            })
+            .collect::<io::Result<Vec<_>>>();
+        if let Ok(ir) = ir {
+            let bundle = crate::cache::Bundle {
+                manifest: manifest_bytes,
+                ir,
+            };
+            let _ = cache.store(&before, &bundle);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = manifest_bytes;
+    Ok(verified)
+}
+
+fn verification_key(repo: &Path, revision: &str, config: &[u8]) -> Result<String, Error> {
+    let inputs = configured_inputs_digest(repo, config).map_err(Error::verification)?;
+    let audit_driver = fs::read(repo.join("AxiomCheck.lean")).map_err(Error::verification)?;
+    let ir_version = stark_field_gen::ir::VERSION;
+    Ok(hex_digest(
+        format!(
+            "{revision}\0{ir_version}\0{inputs}\0{}",
+            hex_digest(&audit_driver)
+        )
+        .as_bytes(),
+    ))
+}
+
+fn read_verified(
+    output: &Path,
+    repo: &Path,
+    revision: &str,
+    config: &[u8],
+) -> Result<(Verified, Vec<u8>), Error> {
+    let collated = collate_configured(output, repo, revision, P0_REQUIRED, config)
         .map_err(Error::verification)?;
     let constants = collated
         .manifest
@@ -131,12 +199,15 @@ pub fn run(config: &[u8]) -> Result<Verified, Error> {
     constants.check().map_err(Error::verification)?;
     let manifest = serde_json::from_slice(&collated.bytes).map_err(Error::verification)?;
 
-    Ok(Verified {
-        revision,
-        manifest,
-        ops: collated.ops,
-        constants,
-    })
+    Ok((
+        Verified {
+            revision: revision.to_owned(),
+            manifest,
+            ops: collated.ops,
+            constants,
+        },
+        collated.bytes,
+    ))
 }
 
 fn checked(mut command: Command, failure: u8) -> Result<Output, Error> {

@@ -74,7 +74,7 @@ fn cli_exit_codes() {
         out.to_str().unwrap(),
     );
     let base = [
-        "generate",
+        "print-poc",
         "--manifest",
         manifest,
         "--repo",
@@ -84,7 +84,7 @@ fn cli_exit_codes() {
     ];
 
     assert_eq!(
-        generate(&["generate", "--manifest", manifest])
+        generate(&["print-poc", "--manifest", manifest])
             .status
             .code(),
         Some(2)
