@@ -22,6 +22,7 @@ macro_rules! packed_operator {
         impl $trait for Packed {
             type Output = Self;
 
+            #[inline]
             fn $method(self, rhs: Self) -> Self {
                 $method(self, rhs)
             }
@@ -36,6 +37,7 @@ macro_rules! packed_operator {
         impl $trait<BabyBear> for Packed {
             type Output = Self;
 
+            #[inline]
             fn $method(self, rhs: BabyBear) -> Self {
                 self.$method(Self::from(rhs))
             }
@@ -92,6 +94,7 @@ impl DivAssign<BabyBear> for Packed {
 impl Neg for Packed {
     type Output = Self;
 
+    #[inline]
     fn neg(self) -> Self {
         neg(self)
     }
@@ -133,6 +136,7 @@ impl PrimeCharacteristicRing for Packed {
         Self::from(value)
     }
 
+    #[inline]
     fn square(&self) -> Self {
         square(*self)
     }

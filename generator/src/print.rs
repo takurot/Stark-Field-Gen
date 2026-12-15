@@ -71,7 +71,7 @@ pub fn print_fn(c: &Collated) -> String {
         c.required.op, c.required.rep, c.entry.cert, c.entry.ir_digest
     );
     out += &format!(
-        "pub fn {}({}) -> {} {{\n",
+        "#[inline]\npub fn {}({}) -> {} {{\n",
         c.required.op,
         params.join(", "),
         tuple(&ret)

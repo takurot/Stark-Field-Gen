@@ -105,6 +105,7 @@ packed_value!(PackedNeon, 4);
 
 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
 impl PackedAvx2 {
+    #[inline]
     pub fn to_register(&self) -> core::arch::x86_64::__m256i {
         use core::arch::x86_64::_mm256_loadu_si256;
         // SAFETY: The eight transparent u32 lanes supply 32 readable bytes. The intrinsic
@@ -113,20 +114,29 @@ impl PackedAvx2 {
     }
 
     pub fn try_from_register(value: core::arch::x86_64::__m256i) -> Option<Self> {
+        let packed = Self::from_register(value);
+        packed
+            .0
+            .iter()
+            .all(|lane| lane.0 < MODULUS)
+            .then_some(packed)
+    }
+
+    // Callers either check each lane or obtain the register from a certified operation.
+    #[inline]
+    fn from_register(value: core::arch::x86_64::__m256i) -> Self {
         use core::arch::x86_64::_mm256_storeu_si256;
         let mut lanes = [0; 8];
         // SAFETY: The array supplies 32 writable bytes. The intrinsic accepts unaligned
         // output, and this module is built with AVX2 enabled.
         unsafe { _mm256_storeu_si256(lanes.as_mut_ptr().cast(), value) };
-        lanes
-            .iter()
-            .all(|&word| word < MODULUS)
-            .then(|| Self(lanes.map(BabyBear)))
+        Self(lanes.map(BabyBear))
     }
 }
 
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 impl PackedNeon {
+    #[inline]
     pub fn to_register(&self) -> core::arch::aarch64::uint32x4_t {
         use core::arch::aarch64::vld1q_u32;
         // SAFETY: The four transparent u32 lanes are initialized and readable with u32
@@ -135,15 +145,23 @@ impl PackedNeon {
     }
 
     pub fn try_from_register(value: core::arch::aarch64::uint32x4_t) -> Option<Self> {
+        let packed = Self::from_register(value);
+        packed
+            .0
+            .iter()
+            .all(|lane| lane.0 < MODULUS)
+            .then_some(packed)
+    }
+
+    // Callers either check each lane or obtain the register from a certified operation.
+    #[inline]
+    fn from_register(value: core::arch::aarch64::uint32x4_t) -> Self {
         use core::arch::aarch64::vst1q_u32;
         let mut lanes = [0; 4];
         // SAFETY: The array contains four writable, u32-aligned lanes, and this module is
         // built with NEON enabled.
         unsafe { vst1q_u32(lanes.as_mut_ptr(), value) };
-        lanes
-            .iter()
-            .all(|&word| word < MODULUS)
-            .then(|| Self(lanes.map(BabyBear)))
+        Self(lanes.map(BabyBear))
     }
 }
 
