@@ -4,7 +4,7 @@ CI の `babybear-benchmark` ジョブは、証明パイプラインで生成し�
 
 各実装は4,096体要素について加算、乗算、平方、内積、radix-2 NTT を実行する。NTT は長さ4,096の入力に対する1回の変換とし、入力の複製時間を除く。各項目の Criterion の40サンプルから中央値スループットを算出する。比較対象と同じバックエンドが選ばれるため、SPEC §8 の上流比95%を適用する。
 
-各 CI ジョブの Summary と `babybear-benchmark-<backend>` アーティファクトに測定条件と判定が残る。ローカルで同じ測定を実行する場合は、対応する機能を持つホストと証明パイプラインの生成クレートを用意する。
+各 CI ジョブの Summary と `babybear-benchmark-<backend>` アーティファクトに測定条件と判定が残る。ローカルで同じ測定を実行する場合は、対応する機能を持つホストと`generate_benches = true` を指定して証明パイプラインから生成したクレートを用意する。
 
 ```sh
 RUSTFLAGS='-C target-cpu=x86-64-v3' SFG_BENCH_BACKEND=avx2 \

@@ -63,12 +63,6 @@ pub fn require_babybear(config: &Config) -> Result<(), Error> {
             "only fallback has certificates for targets.architectures",
         ));
     }
-    let i = &config.integrations;
-    if i.generate_benches {
-        return Err(Error::verification(
-            "the generated crate does not provide the requested integrations",
-        ));
-    }
     Ok(())
 }
 

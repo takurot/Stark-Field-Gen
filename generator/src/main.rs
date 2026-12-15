@@ -319,6 +319,19 @@ fn write_configured(
             .find(|(path, _)| *path == "Cargo.toml")
             .expect("printed crate has Cargo.toml");
         configure_features(cargo, &config.integrations);
+        if config.integrations.generate_benches {
+            cargo.push_str(concat!(
+                "\n[[bench]]\n",
+                "name = \"babybear\"\n",
+                "harness = false\n",
+                "required-features = [\"plonky3\"]\n",
+            ));
+            files.push((
+                "benches/babybear.rs",
+                include_str!("../templates/babybear/bench.rs")
+                    .replace("__sfg_package", &config.package.name.replace('-', "_")),
+            ));
+        }
     }
     let compatibility =
         provenance::compatibility(manifest.is_some(), config.integrations.plonky3_compat);

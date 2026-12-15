@@ -39,17 +39,7 @@ fn mul_impl(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
     let c_hi = vqdmulhq_s32(a, b);
     let qp_hi = vqdmulhq_s32(q, vreinterpretq_s32_u32(prime));
     let d = vreinterpretq_u32_s32(vhsubq_s32(c_hi, qp_hi));
-    let mut correction = vcltq_s32(c_hi, qp_hi);
-    // Keep the certified fused multiply-subtract from being split into AND and ADD.
-    // SAFETY: This comment emits no instruction, so the tied register retains its value.
-    unsafe {
-        core::arch::asm!(
-            "/* {correction:v} */",
-            correction = inout(vreg) correction,
-            options(pure, nomem, nostack, preserves_flags),
-        );
-    }
-    vmlsq_u32(d, correction, prime)
+    vmlsq_u32(d, prime, vcltq_s32(c_hi, qp_hi))
 }
 
 #[inline]

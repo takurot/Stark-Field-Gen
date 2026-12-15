@@ -102,6 +102,7 @@ jobs:
           sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
             -e 's/^bytemuck = false/bytemuck = true/' -e 's/^rand = false/rand = true/' \
+            -e 's/^generate_benches = false/generate_benches = true/' \
             examples/babybear-fallback.toml > target/babybear-native.toml
           cargo run --locked -- generate --config target/babybear-native.toml \
             --conformance-dir target/conformance --out target/native-babybear
@@ -159,6 +160,7 @@ jobs:
             target/native-babybear/build.rs
             target/native-babybear/Cargo.*
             target/native-babybear/src/
+            target/native-babybear/benches/
           if-no-files-found: error
 
   generated-neon:
