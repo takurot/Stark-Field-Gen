@@ -20,6 +20,9 @@ cp -R "$1/src" "$scratch/"
 cp "$script_dir/bench-babybear.rs" "$scratch/bench-babybear.rs"
 cat >> "$scratch/Cargo.toml" <<'MANIFEST'
 
+[lib]
+name = "verified_babybear"
+
 [dev-dependencies.criterion]
 version = "=0.8.2"
 

@@ -21,11 +21,11 @@ fn inputs<F: PrimeCharacteristicRing>(seed: u32) -> Vec<F> {
         .collect()
 }
 
-fn dot<P: PrimeCharacteristicRing>(a: &[P], b: &[P]) -> P {
+fn dot<P: PrimeCharacteristicRing + Copy>(a: &[P], b: &[P]) -> P {
     a.iter().zip(b).fold(P::ZERO, |acc, (&a, &b)| acc + a * b)
 }
 
-fn elementwise<P: PrimeCharacteristicRing>(
+fn elementwise<P: PrimeCharacteristicRing + Copy>(
     criterion: &mut Criterion,
     operation: &str,
     name: &str,
