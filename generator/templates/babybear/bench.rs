@@ -12,13 +12,14 @@ use p3_baby_bear::BabyBear as Upstream;
 use p3_dft::{Radix2Dit, TwoAdicSubgroupDft};
 use p3_field::{Field, PackedValue, PrimeCharacteristicRing, PrimeField32, TwoAdicField};
 
-const ELEMENTS: usize = 4096;
+const ARITHMETIC_ELEMENTS: usize = 1024;
+const KERNEL_ELEMENTS: usize = 4096;
 const SAMPLES: usize = 40;
 
 #[repr(align(64))]
 struct CacheAligned<T>(T);
 
-fn inputs<F: PrimeCharacteristicRing>(seed: u32) -> [F; ELEMENTS] {
+fn inputs<F: PrimeCharacteristicRing>(seed: u32) -> [F; KERNEL_ELEMENTS] {
     let mut word = seed;
     std::array::from_fn(|_| {
         word ^= word << 13;
@@ -42,7 +43,7 @@ fn elementwise<P: PrimeCharacteristicRing + Copy>(
     f: impl Fn(P, P) -> P,
 ) {
     let mut group = criterion.benchmark_group(operation);
-    group.throughput(Throughput::Elements(ELEMENTS as u64));
+    group.throughput(Throughput::Elements(ARITHMETIC_ELEMENTS as u64));
     group.bench_function(name, |bencher| {
         bencher.iter(|| {
             for ((out, &x), &y) in output.iter_mut().zip(black_box(a)).zip(black_box(b)) {
@@ -56,16 +57,42 @@ fn elementwise<P: PrimeCharacteristicRing + Copy>(
 fn compare<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
     let left = CacheAligned(inputs::<F>(17));
     let right = CacheAligned(inputs::<F>(23));
-    let mut output = CacheAligned([F::ZERO; ELEMENTS]);
+    let mut output = CacheAligned([F::ZERO; ARITHMETIC_ELEMENTS]);
     let a = F::Packing::pack_slice(&left.0);
     let b = F::Packing::pack_slice(&right.0);
     let output = F::Packing::pack_slice_mut(&mut output.0);
-    elementwise(criterion, "add", name, a, b, output, |x, y| x + y);
-    elementwise(criterion, "mul", name, a, b, output, |x, y| x * y);
-    elementwise(criterion, "square", name, a, b, output, |x, _| x.square());
+    let left_arithmetic = &a[..output.len()];
+    let right_arithmetic = &b[..output.len()];
+    elementwise(
+        criterion,
+        "add",
+        name,
+        left_arithmetic,
+        right_arithmetic,
+        output,
+        |x, y| x + y,
+    );
+    elementwise(
+        criterion,
+        "mul",
+        name,
+        left_arithmetic,
+        right_arithmetic,
+        output,
+        |x, y| x * y,
+    );
+    elementwise(
+        criterion,
+        "square",
+        name,
+        left_arithmetic,
+        right_arithmetic,
+        output,
+        |x, _| x.square(),
+    );
 
     let mut group = criterion.benchmark_group("dot");
-    group.throughput(Throughput::Elements(ELEMENTS as u64));
+    group.throughput(Throughput::Elements(KERNEL_ELEMENTS as u64));
     group.bench_function(name, |bencher| {
         bencher.iter(|| {
             dot(black_box(a), black_box(b))
@@ -79,7 +106,7 @@ fn compare<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
 
     let dft = Radix2Dit::<F>::default();
     let mut group = criterion.benchmark_group("ntt");
-    group.throughput(Throughput::Elements(ELEMENTS as u64));
+    group.throughput(Throughput::Elements(KERNEL_ELEMENTS as u64));
     group.bench_function(name, |bencher| {
         bencher.iter_batched(
             || left.0.to_vec(),
@@ -117,7 +144,7 @@ fn main() {
             .map(PrimeField32::as_canonical_u32)
             .collect::<Vec<_>>()
     );
-    println!("SFG_BENCH_METADATA generated={BACKEND_ID}/{generated_width} upstream={upstream_backend}/{upstream_width} elements={ELEMENTS} samples={SAMPLES}");
+    println!("SFG_BENCH_METADATA generated={BACKEND_ID}/{generated_width} upstream={upstream_backend}/{upstream_width} arithmetic_elements={ARITHMETIC_ELEMENTS} kernel_elements={KERNEL_ELEMENTS} samples={SAMPLES}");
 
     let mut criterion = Criterion::default()
         .sample_size(SAMPLES)

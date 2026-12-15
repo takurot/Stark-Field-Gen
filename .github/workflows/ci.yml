@@ -263,7 +263,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: babybear-benchmark-${{ matrix.backend }}
+          name: babybear-benchmark-${{ matrix.backend }}-${{ github.run_attempt }}
           path: |
             target/babybear-benchmark/environment.txt
             target/babybear-benchmark/criterion.log
