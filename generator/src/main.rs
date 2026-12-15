@@ -1,5 +1,6 @@
 #[cfg(unix)]
 mod cache;
+mod provenance;
 mod verify;
 
 use std::fs;
@@ -217,7 +218,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
     verify::require_babybear(&config)?;
 
-    let (revision, manifest, ops, constants, extensions) =
+    let (revision, manifest, ops, constants, extensions, audit, lean_inputs) =
         match verify::run(input.as_bytes(), false) {
             Ok(verified) => (
                 Some(verified.revision),
@@ -225,6 +226,8 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
                 verified.ops,
                 Some(verified.constants),
                 verified.extensions,
+                Some(verified.audit),
+                Some(verified.lean_inputs),
             ),
             Err(error) if allow_unverified => {
                 eprintln!(
@@ -237,6 +240,8 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
                     vec![bundled_babybear_mul().map_err(Error::verification)?],
                     None,
                     Vec::new(),
+                    None,
+                    None,
                 )
             }
             Err(error) => return Err(error),
@@ -290,12 +295,33 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
             .expect("printed crate has Cargo.toml");
         configure_features(cargo, &config.integrations);
     }
+    let compatibility =
+        provenance::compatibility(manifest.is_some(), config.integrations.plonky3_compat);
+    if !compatibility.is_empty() {
+        readme.push_str(concat!(
+            "\n## Plonky3 compatibility\n\n",
+            "This preset supports trait compatibility, type substitution, and wire compatibility ",
+            "with Plonky3 0.8.0 BabyBear. The included tests check the enabled backends and ",
+            "the serialization and raw byte formats.\n",
+        ));
+    }
     files.push(("README.md", readme));
     let file_hashes = files
         .iter()
         .map(|(name, contents)| (*name, hex_digest(contents.as_bytes())))
         .collect::<std::collections::BTreeMap<_, _>>();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let (rust_version, p3_field_version) =
+        provenance::package_versions(&files).map_err(Error::environment)?;
     let provenance = serde_json::json!({
+        "schema_version": 1,
+        "generator_version": env!("CARGO_PKG_VERSION"),
+        "lean": lean_inputs,
+        "proofs": audit,
+        "tcb": provenance::compiler(&repo),
+        "rust_version": rust_version,
+        "p3_field_version": p3_field_version,
+        "compatibility": compatibility,
         "verification_status": if manifest.is_some() { "verified" } else { "unverified" },
         "generator_revision": revision,
         "config": input,

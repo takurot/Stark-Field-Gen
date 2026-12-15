@@ -526,10 +526,11 @@ pub struct Collated {
 }
 
 pub fn hex_digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex_bytes(&Sha256::digest(bytes))
+}
+
+pub fn hex_bytes(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, Refusal> {
@@ -601,14 +602,20 @@ pub fn inputs_digest(repo: &Path) -> Result<String, Refusal> {
 }
 
 pub fn configured_inputs_digest(repo: &Path, config: &[u8]) -> Result<String, Refusal> {
-    let mut paths: Vec<String> = [
-        "lean-toolchain",
-        "lake-manifest.json",
-        "lakefile.toml",
-        "StarkFieldGen.lean",
-    ]
-    .map(String::from)
-    .into();
+    let mut paths = lean_source_paths(repo)?;
+    paths.extend(["lean-toolchain", "lake-manifest.json", "lakefile.toml"].map(String::from));
+    let mut records = input_records(repo, paths)?;
+    records.extend(hex_digest(config).as_bytes());
+    records.extend(b"<config>\0");
+    Ok(hex_digest(&records))
+}
+
+pub fn lean_source_digest(repo: &Path) -> Result<String, Refusal> {
+    Ok(hex_digest(&input_records(repo, lean_source_paths(repo)?)?))
+}
+
+fn lean_source_paths(repo: &Path) -> Result<Vec<String>, Refusal> {
+    let mut paths = vec!["StarkFieldGen.lean".into()];
     let root = repo.join("StarkFieldGen");
     let meta = fs::symlink_metadata(&root).map_err(|error| Refusal::Read {
         path: root.clone(),
@@ -618,6 +625,10 @@ pub fn configured_inputs_digest(repo: &Path, config: &[u8]) -> Result<String, Re
         return Err(Refusal::SymlinkInput { path: root });
     }
     collect_lean_files(repo, "StarkFieldGen", &mut paths)?;
+    Ok(paths)
+}
+
+fn input_records(repo: &Path, mut paths: Vec<String>) -> Result<Vec<u8>, Refusal> {
     paths.sort();
     let mut records = Vec::new();
     for path in &paths {
@@ -633,9 +644,7 @@ pub fn configured_inputs_digest(repo: &Path, config: &[u8]) -> Result<String, Re
         records.extend(path.as_bytes());
         records.push(0);
     }
-    records.extend(hex_digest(config).as_bytes());
-    records.extend(b"<config>\0");
-    Ok(hex_digest(&records))
+    Ok(records)
 }
 
 fn collect_lean_files(repo: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), Refusal> {

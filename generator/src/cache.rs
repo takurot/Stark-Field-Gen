@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Bundle {
     pub manifest: Vec<u8>,
+    pub axioms: Vec<u8>,
     pub ir: Vec<(String, Vec<u8>)>,
 }
 
@@ -22,6 +23,7 @@ impl Bundle {
             }
             fs::write(output.join("ir").join(name), bytes)?;
         }
+        fs::write(output.join("axioms.json"), self.axioms)?;
         fs::write(output.join("manifest.json"), self.manifest)
     }
 }
@@ -197,6 +199,7 @@ mod local {
                 machine: "2222".into(),
             };
             let bundle = Bundle {
+                axioms: br#"{"version":1,"declarations":[]}"#.to_vec(),
                 manifest: b"manifest".to_vec(),
                 ir: vec![],
             };
