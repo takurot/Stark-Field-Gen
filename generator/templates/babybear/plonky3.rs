@@ -17,6 +17,7 @@ macro_rules! binary_operator {
         impl $trait for BabyBear {
             type Output = Self;
 
+            #[inline]
             fn $method(self, rhs: Self) -> Self {
                 Self(($body)(self.0, rhs.0))
             }
@@ -41,6 +42,7 @@ binary_operator!(Div::div, DivAssign::div_assign, |a, b| crate::mul(
 impl Neg for BabyBear {
     type Output = Self;
 
+    #[inline]
     fn neg(self) -> Self {
         Self(crate::neg(self.0))
     }
@@ -70,14 +72,17 @@ impl PrimeCharacteristicRing for BabyBear {
         value
     }
 
+    #[inline]
     fn double(&self) -> Self {
         Self(crate::double(self.0))
     }
 
+    #[inline]
     fn square(&self) -> Self {
         Self(crate::square(self.0))
     }
 
+    #[inline]
     fn halve(&self) -> Self {
         Self(crate::halve(self.0))
     }
