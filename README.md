@@ -50,7 +50,7 @@ build, leave the optional `plonky3` feature disabled. That feature requires
 
 ```sh
 rustup target add --toolchain 1.99.0 riscv32im-unknown-none-elf
-cargo build +1.99.0 --locked --lib --no-default-features --target riscv32im-unknown-none-elf \
+rustup run 1.99.0 cargo build --locked --lib --no-default-features --target riscv32im-unknown-none-elf \
   --manifest-path target/babybear-fallback/Cargo.toml
 ```
 
