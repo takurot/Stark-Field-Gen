@@ -131,6 +131,34 @@ jobs:
           grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/native-neon.log
 
+  babybear-exhaustive:
+    needs: lean
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-babybear
+          path: target/native-babybear
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Exhaustively check generated BabyBear scalar unary operations
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          set -o pipefail
+          cargo build --locked --release --no-default-features --lib \
+            --manifest-path target/native-babybear/Cargo.toml
+          lib=target/native-babybear/target/release
+          rustc --edition 2021 -C opt-level=3 -L "dependency=$lib/deps" \
+            --extern "verified_babybear=$lib/libverified_babybear.rlib" \
+            scripts/check-babybear-unary.rs -o target/check-babybear-unary
+          target/check-babybear-unary "$SHARD" "$SHARDS" | tee -a "$GITHUB_STEP_SUMMARY"
+
   simd-conformance:
     strategy:
       matrix:
