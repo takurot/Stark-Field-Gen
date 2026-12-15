@@ -49,7 +49,9 @@ you trust. Pass the original configuration and, for native packing, the same
 trusted conformance records used for generation.
 
 ```sh
-cargo run --locked -- audit --crate target/babybear-fallback   --config examples/babybear-fallback.toml --generator-rev "$TRUSTED_GENERATOR_REV"
+cargo run --locked -- generate --config examples/babybear-fallback.toml --out target/babybear-audit
+cargo run --locked -- audit --crate target/babybear-audit \
+  --config examples/babybear-fallback.toml --generator-rev "$TRUSTED_GENERATOR_REV"
 ```
 
 Audit rebuilds the proofs, compares the candidate with the regenerated crate,
