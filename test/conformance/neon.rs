@@ -1,5 +1,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
+mod interleave;
+
 use std::arch::aarch64::*;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead};
@@ -23,6 +25,11 @@ fn execute(op: &str, a: &str, b: &str, c: &str) -> Lanes {
     let b = if b.is_empty() { [0; 4] } else { lanes(b) };
     let c = if c.is_empty() { [0; 4] } else { lanes(c) };
 
+    execute_lanes(op, a, b, c)
+}
+
+#[target_feature(enable = "neon")]
+fn execute_lanes(op: &str, a: Lanes, b: Lanes, c: Lanes) -> Lanes {
     // SAFETY: Each pointer addresses a live four-word array with enough space for a vector.
     unsafe {
         let x = vld1q_u32(a.as_ptr());
@@ -62,11 +69,26 @@ fn execute(op: &str, a: &str, b: &str, c: &str) -> Lanes {
     }
 }
 
+#[target_feature(enable = "neon")]
+fn interleave(a: Lanes, b: Lanes, block: usize) -> (Lanes, Lanes) {
+    let apply = |op| execute_lanes(op, a, b, [0; 4]);
+    match block {
+        1 => (apply("vtrn1q_u32"), apply("vtrn2q_u32")),
+        2 => (apply("vtrn1q_u64"), apply("vtrn2q_u64")),
+        4 => (a, b),
+        _ => panic!("unsupported block length"),
+    }
+}
+
 fn main() {
     assert!(
         std::arch::is_aarch64_feature_detected!("neon"),
         "NEON required"
     );
+    interleave::check(|a, b, block| {
+        // SAFETY: Runtime detection above confirmed NEON.
+        unsafe { interleave(a, b, block) }
+    });
     let mut coverage = BTreeMap::new();
     for (i, line) in io::stdin().lock().lines().enumerate() {
         let line = line.unwrap();

@@ -1,5 +1,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
+mod interleave;
+
 use std::arch::x86_64::*;
 use std::io::{self, BufRead};
 use std::mem::transmute;
@@ -18,7 +20,12 @@ enum Op {
     MulEpu32,
     MulEpi32,
     MovehdupPs,
-    BlendEpi32,
+    BlendEpi32Aa,
+    BlendEpi32F0,
+    SlliEpi64,
+    UnpackloEpi64,
+    UnpackhiEpi64,
+    Permute2x128,
 }
 
 const OPS: &[(&str, Op, bool)] = &[
@@ -29,10 +36,16 @@ const OPS: &[(&str, Op, bool)] = &[
     ("sign_epi32", Op::SignEpi32, true),
     ("srli_epi32_1", Op::SrliEpi32, false),
     ("srli_epi64_32", Op::SrliEpi64, false),
+    ("srli_epi64_32_lanes", Op::SrliEpi64, false),
     ("mul_epu32", Op::MulEpu32, true),
     ("mul_epi32", Op::MulEpi32, true),
     ("movehdup_ps", Op::MovehdupPs, false),
-    ("blend_epi32_aa", Op::BlendEpi32, true),
+    ("blend_epi32_aa", Op::BlendEpi32Aa, true),
+    ("blend_epi32_f0", Op::BlendEpi32F0, true),
+    ("slli_epi64_32", Op::SlliEpi64, false),
+    ("unpacklo_epi64", Op::UnpackloEpi64, true),
+    ("unpackhi_epi64", Op::UnpackhiEpi64, true),
+    ("permute2x128_21", Op::Permute2x128, true),
 ];
 
 #[target_feature(enable = "avx2")]
@@ -55,10 +68,38 @@ fn execute(op: Op, a: Lanes, b: Lanes) -> Lanes {
         Op::MulEpu32 => _mm256_mul_epu32(a, b),
         Op::MulEpi32 => _mm256_mul_epi32(a, b),
         Op::MovehdupPs => _mm256_castps_si256(_mm256_movehdup_ps(_mm256_castsi256_ps(a))),
-        Op::BlendEpi32 => _mm256_blend_epi32::<0xaa>(a, b),
+        Op::BlendEpi32Aa => _mm256_blend_epi32::<0xaa>(a, b),
+        Op::BlendEpi32F0 => _mm256_blend_epi32::<0xf0>(a, b),
+        Op::SlliEpi64 => _mm256_slli_epi64::<32>(a),
+        Op::UnpackloEpi64 => _mm256_unpacklo_epi64(a, b),
+        Op::UnpackhiEpi64 => _mm256_unpackhi_epi64(a, b),
+        Op::Permute2x128 => _mm256_permute2x128_si256::<0x21>(a, b),
     };
     // SAFETY: The result contains 256 initialized bits and u32 accepts all bit patterns.
     unsafe { transmute::<__m256i, Lanes>(result) }
+}
+
+#[target_feature(enable = "avx2")]
+fn interleave(a: Lanes, b: Lanes, block: usize) -> (Lanes, Lanes) {
+    match block {
+        1 => (
+            execute(Op::BlendEpi32Aa, a, execute(Op::SlliEpi64, b, [0; 8])),
+            execute(Op::BlendEpi32Aa, execute(Op::SrliEpi64, a, [0; 8]), b),
+        ),
+        2 => (
+            execute(Op::UnpackloEpi64, a, b),
+            execute(Op::UnpackhiEpi64, a, b),
+        ),
+        4 => {
+            let t = execute(Op::Permute2x128, a, b);
+            (
+                execute(Op::BlendEpi32F0, a, t),
+                execute(Op::BlendEpi32F0, t, b),
+            )
+        }
+        8 => (a, b),
+        _ => panic!("unsupported block length"),
+    }
 }
 
 fn lanes(csv: &str) -> Lanes {
@@ -68,6 +109,10 @@ fn lanes(csv: &str) -> Lanes {
 
 fn main() {
     assert!(is_x86_feature_detected!("avx2"), "AVX2 is required");
+    interleave::check(|a, b, block| {
+        // SAFETY: Runtime detection above confirmed AVX2.
+        unsafe { interleave(a, b, block) }
+    });
     let mut cases = [0; OPS.len()];
     for line in io::stdin().lock().lines() {
         let line = line.expect("read Lean reference row");

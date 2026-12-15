@@ -21,6 +21,12 @@ private def cases (a b : Lanes32) : IO Unit := do
   row "mul_epi32" a (some b) (toLanes32 (mulEpi32 a b))
   row "movehdup_ps" a none (movehdupPs a)
   row "blend_epi32_aa" a (some b) (blendEpi32 0xaa a b)
+  row "blend_epi32_f0" a (some b) (blendEpi32 0xf0 a b)
+  row "srli_epi64_32_lanes" a none (srliEpi64By32 a)
+  row "slli_epi64_32" a none (slliEpi64By32 a)
+  row "unpacklo_epi64" a (some b) (unpackloEpi64 a b)
+  row "unpackhi_epi64" a (some b) (unpackhiEpi64 a b)
+  row "permute2x128_21" a (some b) (permute2x128_21 a b)
 
 private def edges : Vector (BitVec 32) 5 := #v[0, 1, 0x7fffffff, 0x80000000, 0xffffffff]
 
