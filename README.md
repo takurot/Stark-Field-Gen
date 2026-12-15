@@ -61,8 +61,8 @@ their corresponding `target_feature` and architecture are enabled.
 For native packing, request `avx2` or `neon` alongside `fallback` and pass
 `--conformance-dir <dir>` with `avx2.json` or `neon.json` from this revision's
 successful native CI jobs. The generated alias selects a native packed type when
-the build target and all required CPU features match the record. The current
-generated arithmetic routines use scalar operations.
+the build target and all required CPU features match the record. The generated crate includes SIMD arithmetic and interleave for the admitted
+native backends.
 
 ## Roadmap
 

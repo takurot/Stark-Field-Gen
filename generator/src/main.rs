@@ -8,7 +8,9 @@ use std::process::ExitCode;
 
 use stark_field_gen::backend::{approve_packing, ApprovedBackend, Backend};
 use stark_field_gen::config::{valid_package_name, Architecture, Config};
-use stark_field_gen::manifest::{bundled_babybear_mul, collate, hex_digest, P0_REQUIRED};
+use stark_field_gen::manifest::{
+    bundled_babybear_mul, collate, hex_digest, Collated, CollatedCode, P0_REQUIRED,
+};
 use stark_field_gen::print::{
     print_babybear_constants, print_crate, print_package, print_packing, CONSTANT_TESTS,
 };
@@ -132,14 +134,19 @@ fn validate_or_verify(args: &[&str], verify: bool) -> Result<(), Error> {
     };
     let (input, config) = read_config(path)?;
     if verify {
-        verify::require_scalar_babybear(&config)?;
+        verify::require_babybear(&config)?;
         let result = verify::run(input.as_bytes(), true)?;
         println!("{}", result.manifest);
     }
     Ok(())
 }
 
-fn approved_packing(config: &Config, dir: &Path, revision: &str) -> Vec<ApprovedBackend> {
+fn approved_packing(
+    config: &Config,
+    dir: &Path,
+    revision: &str,
+    collated: &[Collated],
+) -> Vec<ApprovedBackend> {
     config
         .targets
         .architectures
@@ -150,10 +157,20 @@ fn approved_packing(config: &Config, dir: &Path, revision: &str) -> Vec<Approved
                 Architecture::Neon => Backend::Neon,
                 Architecture::Avx512 | Architecture::Fallback => return None,
             };
+            let instructions: Vec<_> = collated
+                .iter()
+                .filter_map(|c| match &c.code {
+                    CollatedCode::PackedRecipe(recipe) if c.required.backend == backend.name() => {
+                        Some(recipe.instructions.iter().map(String::as_str))
+                    }
+                    _ => None,
+                })
+                .flatten()
+                .collect();
             let path = dir.join(backend.record_name());
             let record = fs::read(&path).map_err(|error| error.to_string());
             match record.and_then(|record| {
-                approve_packing(backend, revision, &record).map_err(str::to_owned)
+                approve_packing(backend, revision, &instructions, &record).map_err(str::to_owned)
             }) {
                 Ok(approved) => Some(approved),
                 Err(error) => {
@@ -197,7 +214,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
     let out = Path::new(out.ok_or_else(|| Error::config("--out is required"))?);
     let (input, config) =
         read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
-    verify::require_babybear(&config, conformance_dir.is_some())?;
+    verify::require_babybear(&config)?;
 
     let (revision, manifest, ops, constants) = match verify::run(input.as_bytes(), false) {
         Ok(verified) => (
@@ -221,7 +238,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         Err(error) => return Err(error),
     };
     let approved = match (conformance_dir, revision.as_deref()) {
-        (Some(dir), Some(rev)) => approved_packing(&config, Path::new(dir), rev),
+        (Some(dir), Some(rev)) => approved_packing(&config, Path::new(dir), rev, &ops),
         _ => Vec::new(),
     };
     let mut files = print_package(
@@ -247,7 +264,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         lib.push_str("\npub mod packing;\n\n");
         lib.push_str(&print_babybear_constants(&constants));
         files.push(("src/constants_tests.rs", CONSTANT_TESTS.into()));
-        files.extend(print_packing(&approved));
+        files.extend(print_packing(&approved, &ops));
     } else {
         lib.insert_str(
             0,

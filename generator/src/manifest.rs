@@ -103,6 +103,50 @@ pub enum ScalarRecipeKind {
     AsCanonicalU64,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(rename_all = "snake_case")]
+pub enum PackedRecipeKind {
+    Add,
+    Sub,
+    Neg,
+    Mul,
+    Square,
+    Halve,
+    Interleave,
+}
+
+impl PackedRecipeKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Sub => "sub",
+            Self::Neg => "neg",
+            Self::Mul => "mul",
+            Self::Square => "square",
+            Self::Halve => "halve",
+            Self::Interleave => "interleave",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum RecipeKind {
+    Scalar(ScalarRecipeKind),
+    Packed(PackedRecipeKind),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackedRecipe {
+    format: String,
+    version: u32,
+    backend: String,
+    pub kind: PackedRecipeKind,
+    modulus: Hex,
+    mu: Hex,
+    pub instructions: Vec<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ScalarRecipe {
@@ -129,8 +173,9 @@ const OPS: &[&str] = &[
     "from_int",
     "from_checked",
     "from_unchecked",
+    "interleave",
 ];
-const BACKENDS: &[&str] = &["scalar"];
+const BACKENDS: &[&str] = &["scalar", "avx2", "neon"];
 /// Each representation, with the names of its constants in order.
 const REPS: &[(&str, &[&str])] = &[("monty", &["mu"])];
 
@@ -158,7 +203,7 @@ pub struct Requirement {
     pub modulus: u64,
     pub inputs: &'static [Ty],
     pub outputs: &'static [Ty],
-    pub recipe: Option<ScalarRecipeKind>,
+    recipe: Option<RecipeKind>,
 }
 
 impl Requirement {
@@ -167,7 +212,18 @@ impl Requirement {
             op,
             inputs: &[],
             outputs: &[],
-            recipe: Some(recipe),
+            recipe: Some(RecipeKind::Scalar(recipe)),
+            ..BABYBEAR_MUL
+        }
+    }
+
+    const fn packed(backend: &'static str, op: &'static str, recipe: PackedRecipeKind) -> Self {
+        Self {
+            backend,
+            op,
+            inputs: &[],
+            outputs: &[],
+            recipe: Some(RecipeKind::Packed(recipe)),
             ..BABYBEAR_MUL
         }
     }
@@ -245,6 +301,24 @@ pub const BABYBEAR_SCALAR: &[Requirement] = &[
     Requirement::recipe("from_int", ScalarRecipeKind::FromInt),
     Requirement::recipe("from_checked", ScalarRecipeKind::FromChecked),
     Requirement::recipe("from_unchecked", ScalarRecipeKind::FromUnchecked),
+];
+
+/// The packed arithmetic and interleave certificates of configured BabyBear.
+pub const BABYBEAR_PACKED: &[Requirement] = &[
+    Requirement::packed("avx2", "add", PackedRecipeKind::Add),
+    Requirement::packed("avx2", "sub", PackedRecipeKind::Sub),
+    Requirement::packed("avx2", "neg", PackedRecipeKind::Neg),
+    Requirement::packed("avx2", "mul", PackedRecipeKind::Mul),
+    Requirement::packed("avx2", "square", PackedRecipeKind::Square),
+    Requirement::packed("avx2", "halve", PackedRecipeKind::Halve),
+    Requirement::packed("avx2", "interleave", PackedRecipeKind::Interleave),
+    Requirement::packed("neon", "add", PackedRecipeKind::Add),
+    Requirement::packed("neon", "sub", PackedRecipeKind::Sub),
+    Requirement::packed("neon", "neg", PackedRecipeKind::Neg),
+    Requirement::packed("neon", "mul", PackedRecipeKind::Mul),
+    Requirement::packed("neon", "square", PackedRecipeKind::Square),
+    Requirement::packed("neon", "halve", PackedRecipeKind::Halve),
+    Requirement::packed("neon", "interleave", PackedRecipeKind::Interleave),
 ];
 
 /// Every reason to refuse to print. Each is a verification failure (exit code 1).
@@ -392,6 +466,7 @@ impl std::error::Error for Refusal {}
 pub enum CollatedCode {
     StraightLine { program: Program, regs: Vec<Ty> },
     ScalarRecipe(ScalarRecipeKind),
+    PackedRecipe(PackedRecipe),
 }
 
 /// A required operation whose entry and IR passed collation.
@@ -639,6 +714,11 @@ fn entry_key(e: &Entry) -> String {
 /// and `backend`, the constants of its representation, an `ir` path of `ir/<cert>.json`, and
 /// no two entries with one key.
 fn validate_entries(entries: &[Entry], version: u32) -> Result<(), Refusal> {
+    let backends = if version == CONFIGURED_VERSION {
+        BACKENDS
+    } else {
+        &["scalar"]
+    };
     let ops = if version == CONFIGURED_VERSION {
         OPS
     } else {
@@ -653,7 +733,7 @@ fn validate_entries(entries: &[Entry], version: u32) -> Result<(), Refusal> {
         if !ops.contains(&e.op.as_str()) {
             return Err(unknown("op", &e.op));
         }
-        if !BACKENDS.contains(&e.backend.as_str()) {
+        if !backends.contains(&e.backend.as_str()) {
             return Err(unknown("backend", &e.backend));
         }
         let &(_, expected) = REPS
@@ -719,7 +799,7 @@ fn collate_ir(
             actual,
         });
     }
-    if let Some(expected) = required.recipe {
+    if let Some(RecipeKind::Scalar(expected)) = required.recipe {
         let program: ScalarRecipe = parse(&path, bytes)?;
         if program.format != "sfg-scalar-recipe" || program.version != 1 {
             return Err(Refusal::UnsupportedIr {
@@ -742,6 +822,34 @@ fn collate_ir(
             required,
             entry: entry.clone(),
             code: CollatedCode::ScalarRecipe(program.kind),
+        });
+    }
+    if let Some(RecipeKind::Packed(expected)) = required.recipe {
+        let program: PackedRecipe = parse(&path, bytes)?;
+        if program.format != "sfg-packed-recipe" || program.version != 1 {
+            return Err(Refusal::UnsupportedIr {
+                path,
+                format: program.format,
+                version: program.version,
+            });
+        }
+        if program.kind != expected
+            || program.kind.name() != entry.op
+            || program.backend != entry.backend
+            || program.modulus != entry.modulus
+            || entry.consts.first().is_none_or(|c| c.value != program.mu)
+            || program.instructions.is_empty()
+        {
+            return Err(Refusal::SignatureMismatch {
+                key: required.to_string(),
+                expected: "the certified packed recipe and its parameters".into(),
+                found: "a different recipe or parameters".into(),
+            });
+        }
+        return Ok(Collated {
+            required,
+            entry: entry.clone(),
+            code: CollatedCode::PackedRecipe(program),
         });
     }
     let header: Header = parse(&path, bytes)?;

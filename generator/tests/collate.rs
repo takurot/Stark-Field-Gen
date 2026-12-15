@@ -10,8 +10,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use stark_field_gen::ir::TypeError;
 use stark_field_gen::manifest::{
-    collate, collate_configured, configured_inputs_digest, inputs_digest, Refusal, BABYBEAR_SCALAR,
-    P0_REQUIRED,
+    collate, collate_configured, configured_inputs_digest, inputs_digest, Refusal, BABYBEAR_PACKED,
+    BABYBEAR_SCALAR, P0_REQUIRED,
 };
 
 #[test]
@@ -54,7 +54,7 @@ fn configured_manifest_binds_exact_config_bytes() {
 }
 
 #[test]
-fn configured_babybear_requires_scalar_arithmetic_entries() {
+fn configured_babybear_requires_all_operation_entries() {
     let f = Fixture::new("configured-scalar");
     let config = b"[field]\nname = \"BabyBear\"\n";
     let mut manifest = f.manifest();
@@ -62,7 +62,11 @@ fn configured_babybear_requires_scalar_arithmetic_entries() {
     manifest["inputsDigest"] = configured_inputs_digest(&f.repo, config).unwrap().into();
     f.write_manifest(&manifest);
 
-    for required in BABYBEAR_SCALAR.iter().filter(|op| op.op != "mul") {
+    for required in BABYBEAR_SCALAR
+        .iter()
+        .chain(BABYBEAR_PACKED)
+        .filter(|op| op.op != "mul" || op.backend != "scalar")
+    {
         let result = collate_configured(&f.manifest_dir, &f.repo, REV, &[*required], config);
         assert!(
             matches!(result, Err(Refusal::MissingEntry { .. })),

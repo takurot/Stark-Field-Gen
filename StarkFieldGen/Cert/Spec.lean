@@ -2,6 +2,7 @@ import StarkFieldGen.IR.Semantics
 import StarkFieldGen.IR.Check
 import StarkFieldGen.Field.Monty
 import StarkFieldGen.Cert.ScalarRecipe
+import StarkFieldGen.Cert.PackedRecipe
 
 /-!
 # Required statements for certificates
@@ -36,17 +37,20 @@ abbrev RepParams : Rep → ℕ → Type
   | .monty, p => {mu : ℕ // Monty.Params p mu}
 
 inductive Backend where
-  | scalar
+  | scalar | avx2 | neon
   deriving DecidableEq, Repr
 
 inductive OpKind where
   | add | sub | neg | double | mul | square | halve | asCanonicalU32
   | scalarRecipe (kind : ScalarRecipeKind)
+  | packedRecipe (kind : PackedRecipeKind)
   deriving DecidableEq, Repr
 
 inductive CertifiedCode where
   | straightLine (program : Program)
   | scalarRecipe (code : ScalarRecipe)
+  | avx2Recipe (code : PackedRecipe)
+  | neonRecipe (code : PackedRecipe)
 
 instance : Coe Program CertifiedCode where
   coe := .straightLine
@@ -73,6 +77,8 @@ def Required (p : ℕ) : Rep → Backend → OpKind → CertifiedCode → Prop
     wellTyped prog = true ∧ prog.sig? = some ([.u32], [.u32]) ∧
     ∀ a, a ∈ V p → ∃ c, eval prog [a] = some [c] ∧ c < p ∧ c = (interp p a).val
   | .monty, .scalar, .scalarRecipe kind, .scalarRecipe code => code.Correct p kind
+  | .monty, .avx2, .packedRecipe kind, .avx2Recipe code => code.Avx2Correct p kind
+  | .monty, .neon, .packedRecipe kind, .neonRecipe code => code.NeonCorrect p kind
   | _, _, _, _ => False
 
 end StarkFieldGen

@@ -10,6 +10,7 @@ use crate::manifest::hex_digest;
 const INVENTORY: &str = include_str!("../../test/conformance/instructions.tsv");
 const PACKING: &[u8] = include_bytes!("../templates/babybear/packing.rs");
 const HARNESS: &[u8] = include_bytes!("../../test/conformance/interleave.rs");
+pub const PACKED_OPS: &str = include_str!("../templates/babybear/packed_ops.rs");
 
 type ModelInputs = (
     &'static str,
@@ -45,6 +46,24 @@ impl Backend {
         }
     }
 
+    pub fn name(self) -> &'static str {
+        self.model_inputs().0
+    }
+
+    pub fn template(self) -> &'static str {
+        match self {
+            Self::Avx2 => include_str!("../templates/babybear/avx2.rs"),
+            Self::Neon => include_str!("../templates/babybear/neon.rs"),
+        }
+    }
+
+    fn templates_digest(self) -> String {
+        hex_digest(format!(
+            "{}  generator/templates/babybear/{}.rs\n{}  generator/templates/babybear/packed_ops.rs\n",
+            hex_digest(self.template().as_bytes()), self.name(), hex_digest(PACKED_OPS.as_bytes()),
+        ).as_bytes())
+    }
+
     fn packing(self) -> (&'static str, usize) {
         match self {
             Self::Avx2 => ("PackedAvx2", 8),
@@ -78,6 +97,7 @@ struct Record {
     model_sha256: String,
     intrinsics_sha256: String,
     packing_sha256: String,
+    templates_sha256: String,
     inventory_sha256: String,
     fixture_sha256: String,
     fixture_source_sha256: String,
@@ -99,6 +119,10 @@ pub struct ApprovedBackend {
 }
 
 impl ApprovedBackend {
+    pub fn backend(&self) -> Backend {
+        self.backend
+    }
+
     pub fn provenance(&self) -> serde_json::Value {
         let (name, ..) = self.backend.model_inputs();
         serde_json::json!({
@@ -116,17 +140,15 @@ impl Backend {
     }
 }
 
-/// Admit the generated packing type using an exact-revision native conformance record. The
-/// complete backend inventory is the requirement for packing until individual certified programs
-/// can supply their narrower instruction lists.
+/// Admit the generated packing type using its certified instructions and native conformance.
 pub fn approve_packing(
     backend: Backend,
     revision: &str,
+    instructions: &[&str],
     evidence: &[u8],
 ) -> Result<ApprovedBackend, &'static str> {
     let r: Record = serde_json::from_slice(evidence).map_err(|_| "invalid conformance record")?;
-    let instructions: Vec<_> = backend.instructions().into_keys().collect();
-    approve(backend, revision, &r.target, &instructions, evidence)
+    approve(backend, revision, &r.target, instructions, evidence)
 }
 
 /// Check that a record from the CI conformance harness applies to this generator, revision and
@@ -148,7 +170,7 @@ pub fn approve(
     }
     let r: Record = serde_json::from_slice(evidence).map_err(|_| "invalid conformance record")?;
     let (name, arch, model, fixtures, runner) = backend.model_inputs();
-    if r.schema_version != 2 || r.backend != name || r.revision != revision {
+    if r.schema_version != 3 || r.backend != name || r.revision != revision {
         return Err("conformance record is for a different backend, schema or revision");
     }
     let rustc_target = r.rustc.lines().find_map(|line| line.strip_prefix("host: "));
@@ -173,6 +195,7 @@ pub fn approve(
     if r.model_sha256 != hex_digest(model)
         || r.intrinsics_sha256 != runner_hash
         || r.packing_sha256 != hex_digest(PACKING)
+        || r.templates_sha256 != backend.templates_digest()
         || r.inventory_sha256 != hex_digest(INVENTORY.as_bytes())
         || r.fixture_source_sha256 != hex_digest(fixtures)
     {
@@ -271,6 +294,11 @@ pub fn print_selection(backends: &[ApprovedBackend]) -> (String, Option<String>)
             "#[cfg({cfg})]\npub const PACKING_WIDTH: usize = {width};"
         )
         .unwrap();
+        writeln!(
+            packing,
+            "#[cfg({cfg})]\npub mod {name} {{ include!(\"packing_{name}.rs\"); }}"
+        )
+        .unwrap();
         earlier.push(selected);
     }
 
@@ -305,7 +333,7 @@ mod tests {
         let (name, _, model, fixtures, runner) = Backend::Avx2.model_inputs();
         let instructions = Backend::Avx2.instructions();
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "backend": name,
             "target": TARGET,
             "revision": REVISION,
@@ -318,6 +346,7 @@ mod tests {
                 hex_digest(HARNESS)
             ).as_bytes()),
             "packing_sha256": hex_digest(PACKING),
+            "templates_sha256": Backend::Avx2.templates_digest(),
             "inventory_sha256": hex_digest(INVENTORY.as_bytes()),
             "rustc": format!("rustc 1.99.0\nhost: {TARGET}"),
             "rustc_flags": ["--target", TARGET],
@@ -349,6 +378,7 @@ mod tests {
             ("model_sha256", json!("different")),
             ("intrinsics_sha256", json!("different")),
             ("packing_sha256", json!("different")),
+            ("templates_sha256", json!("different")),
             ("inventory_sha256", json!("different")),
             ("fixture_source_sha256", json!("different")),
             ("fixture_sha256", json!("")),

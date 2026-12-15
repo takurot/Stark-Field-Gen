@@ -23,6 +23,8 @@ def Rep.name : Rep → String
 
 def Backend.name : Backend → String
   | .scalar => "scalar"
+  | .avx2 => "avx2"
+  | .neon => "neon"
 
 def OpKind.name : OpKind → String
   | .add => "add"
@@ -34,6 +36,7 @@ def OpKind.name : OpKind → String
   | .halve => "halve"
   | .asCanonicalU32 => "as_canonical_u32"
   | .scalarRecipe kind => kind.name
+  | .packedRecipe kind => kind.name
 
 /-- The manifest entry's constants, read from the validated parameters. -/
 def RepParams.consts {p : ℕ} : (rep : Rep) → RepParams rep p → List (String × Nat)
@@ -58,6 +61,16 @@ def irPath (e : CertEntry) : String := s!"ir/{e.declName}.json"
 def constJson : String × Nat → Json
   | (name, value) => .mkObj [("name", name), ("value", hexNat value)]
 
+private def packedJson (backend : String) (code : PackedRecipe) (instructions : List String) : String :=
+  (Json.mkObj [
+    ("format", "sfg-packed-recipe"),
+    ("version", Lean.toJson (1 : Nat)),
+    ("backend", backend),
+    ("kind", code.kind.name),
+    ("modulus", hexNat code.p),
+    ("mu", hexNat code.mu),
+    ("instructions", Lean.toJson instructions)]).compress
+
 private def codeJson : CertifiedCode → String
   | .straightLine prog => prog.canonicalJson
   | .scalarRecipe code =>
@@ -67,6 +80,8 @@ private def codeJson : CertifiedCode → String
       ("kind", code.kind.name),
       ("modulus", hexNat code.p),
       ("mu", hexNat code.mu)]).compress
+  | .avx2Recipe code => packedJson "avx2" code code.kind.avx2Instructions
+  | .neonRecipe code => packedJson "neon" code code.kind.neonInstructions
 
 def entryJson (e : CertEntry) (irDigest : String) : Json :=
   .mkObj [

@@ -45,6 +45,9 @@ fn tuple(items: &[String]) -> String {
 pub fn print_fn(c: &Collated) -> String {
     let (prog, regs) = match &c.code {
         CollatedCode::StraightLine { program, regs } => (program, regs),
+        CollatedCode::PackedRecipe(_) => {
+            unreachable!("packed recipes use the architecture printer")
+        }
         CollatedCode::ScalarRecipe(kind) => {
             return print_scalar_recipe(*kind, &c.entry.cert, &c.entry.ir_digest)
         }
@@ -108,6 +111,9 @@ fn print_scalar_recipe(kind: ScalarRecipeKind, cert: &str, digest: &str) -> Stri
         ScalarRecipeKind::TryInverse => out.push_str(concat!(
             "pub fn try_inverse(a: u32) -> Option<u32> {\n",
             "    if a == 0 { None } else { Some(exp_u64(a, u64::from(MODULUS) - 2)) }\n",
+            "}\n\n",
+            "pub fn inverse(a: u32) -> u32 {\n",
+            "    try_inverse(a).expect(\"zero has no multiplicative inverse\")\n",
             "}\n",
         )),
         ScalarRecipeKind::AsCanonicalU64 => out.push_str(concat!(
@@ -223,7 +229,7 @@ pub fn print_lib(rev: &str, collated: &[Collated]) -> String {
          /// The modulus `p`.\n\
          pub const MODULUS: u32 = {modulus:#x};\n"
     );
-    for c in collated {
+    for c in collated.iter().filter(|c| c.required.backend == "scalar") {
         out += "\n";
         out += &print_fn(c);
     }
@@ -308,7 +314,10 @@ fn locked_field<'a>(line: &'a str, field: &str) -> Option<&'a str> {
         .strip_suffix('"')
 }
 
-pub fn print_packing(backends: &[ApprovedBackend]) -> Vec<(&'static str, String)> {
+pub fn print_packing(
+    backends: &[ApprovedBackend],
+    collated: &[Collated],
+) -> Vec<(&'static str, String)> {
     let (selection, build) = backend::print_selection(backends);
     let mut files = vec![
         (
@@ -319,6 +328,34 @@ pub fn print_packing(backends: &[ApprovedBackend]) -> Vec<(&'static str, String)
     ];
     if let Some(build) = build {
         files.push(("build.rs", build));
+    }
+    if !backends.is_empty() {
+        files.push(("src/packed_ops.rs", backend::PACKED_OPS.into()));
+    }
+    for packed in backends {
+        let backend = packed.backend();
+        let path = match backend {
+            backend::Backend::Avx2 => "src/packing_avx2.rs",
+            backend::Backend::Neon => "src/packing_neon.rs",
+        };
+        let mut ops = collated
+            .iter()
+            .filter(|c| c.required.backend == backend.name())
+            .peekable();
+        let first = ops
+            .peek()
+            .expect("an approved packed backend has certificates");
+        let mut module = format!("const MU: u32 = {:#x};\n", first.entry.consts[0].value.0);
+        for c in ops {
+            writeln!(
+                module,
+                "// {}: {} (IR SHA-256 {})",
+                c.required.op, c.entry.cert, c.entry.ir_digest
+            )
+            .unwrap();
+        }
+        module += backend.template();
+        files.push((path, module));
     }
     files
 }

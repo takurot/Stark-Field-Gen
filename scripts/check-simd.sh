@@ -32,6 +32,7 @@ vectors="test/conformance/$module.lean"
 runner="test/conformance/$backend.rs"
 inventory=test/conformance/instructions.tsv
 packing=generator/templates/babybear/packing.rs
+template="generator/templates/babybear/$backend.rs"
 flags=(--edition=2021 -D warnings -C opt-level=2 --target "$target")
 revision=$(git rev-parse HEAD)
 hash() {
@@ -40,11 +41,15 @@ hash() {
 runner_hash() {
     shasum -a 256 "$runner" test/conformance/interleave.rs | shasum -a 256 | cut -d ' ' -f 1
 }
+templates_hash() {
+    shasum -a 256 "$template" generator/templates/babybear/packed_ops.rs | shasum -a 256 | cut -d ' ' -f 1
+}
 model_sha=$(hash "$model")
 runner_sha=$(runner_hash)
 vectors_source_sha=$(hash "$vectors")
 inventory_sha=$(hash "$inventory")
 packing_sha=$(hash "$packing")
+templates_sha=$(templates_hash)
 
 lake build "StarkFieldGen.IR.$module" >&2
 lake env lean --run "$vectors" >"$scratch/vectors.tsv"
@@ -71,7 +76,8 @@ if [[ ! "$cases" =~ ^[1-9][0-9]*$ ]] || (( cases != rows )); then
 fi
 if [[ "$model_sha" != "$(hash "$model")" || "$runner_sha" != "$(runner_hash)" ||
     "$vectors_source_sha" != "$(hash "$vectors")" || "$revision" != "$(git rev-parse HEAD)" ||
-    "$inventory_sha" != "$(hash "$inventory")" || "$packing_sha" != "$(hash "$packing")" ]]; then
+    "$inventory_sha" != "$(hash "$inventory")" ||
+    "$packing_sha" != "$(hash "$packing")" || "$templates_sha" != "$(templates_hash)" ]]; then
     printf '%s conformance inputs changed during the run\n' "$backend" >&2
     exit 1
 fi
@@ -79,13 +85,14 @@ fi
 jq -n \
     --arg backend "$backend" --arg target "$target" \
     --argjson features "$features" --argjson instructions "$instructions" \
-    --arg inventory "$inventory_sha" --arg packing "$packing_sha" \
+    --arg inventory "$inventory_sha" --arg packing "$packing_sha" --arg templates "$templates_sha" \
     --arg model "$model_sha" --arg intrinsics "$runner_sha" \
     --arg fixture "$(hash "$scratch/vectors.tsv")" --arg vectors_source "$vectors_source_sha" \
     --arg rustc "$rustc_version" --arg revision "$revision" --argjson cases "$cases" \
     --args '{
-        schema_version: 2, backend: $backend, target: $target, cpu_features: $features,
+        schema_version: 3, backend: $backend, target: $target, cpu_features: $features,
         instructions: $instructions, inventory_sha256: $inventory, packing_sha256: $packing,
+        templates_sha256: $templates,
         model_sha256: $model, intrinsics_sha256: $intrinsics, fixture_sha256: $fixture,
         fixture_source_sha256: $vectors_source, cases: $cases, rustc: $rustc,
         rustc_flags: $ARGS.positional, revision: $revision

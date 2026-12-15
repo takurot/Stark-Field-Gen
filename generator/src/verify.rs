@@ -8,7 +8,7 @@ use serde_json::Value;
 use stark_field_gen::config::{Architecture, Config};
 use stark_field_gen::manifest::{
     collate_configured, configured_inputs_digest, hex_digest, BabyBearConstants, Collated,
-    BABYBEAR_MUL, BABYBEAR_SCALAR,
+    BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
 };
 
 pub struct Error {
@@ -46,19 +46,14 @@ pub struct Verified {
     pub constants: BabyBearConstants,
 }
 
-pub fn require_scalar_babybear(config: &Config) -> Result<(), Error> {
-    require_babybear(config, false)
-}
-
-pub fn require_babybear(config: &Config, allow_native_packing: bool) -> Result<(), Error> {
+pub fn require_babybear(config: &Config) -> Result<(), Error> {
     if config.field.modulus != BABYBEAR_MUL.modulus {
         return Err(Error::verification(
             "no certificates are available for field.modulus",
         ));
     }
     let architectures = &config.targets.architectures;
-    let supports_packing = allow_native_packing
-        && architectures.contains(&Architecture::Fallback)
+    let supports_packing = architectures.contains(&Architecture::Fallback)
         && !architectures.contains(&Architecture::Avx512);
     if architectures != &[Architecture::Fallback] && !supports_packing {
         return Err(Error::verification(
@@ -68,7 +63,7 @@ pub fn require_babybear(config: &Config, allow_native_packing: bool) -> Result<(
     let i = &config.integrations;
     if i.plonky3_compat || i.serde || i.bytemuck || i.rand || i.generate_benches {
         return Err(Error::verification(
-            "the current scalar crate does not provide the requested integrations",
+            "the generated crate does not provide the requested integrations",
         ));
     }
     Ok(())
@@ -190,7 +185,9 @@ fn read_verified(
     revision: &str,
     config: &[u8],
 ) -> Result<(Verified, Vec<u8>), Error> {
-    let collated = collate_configured(output, repo, revision, BABYBEAR_SCALAR, config)
+    let mut required = BABYBEAR_SCALAR.to_vec();
+    required.extend_from_slice(BABYBEAR_PACKED);
+    let collated = collate_configured(output, repo, revision, &required, config)
         .map_err(Error::verification)?;
     let constants = collated
         .manifest

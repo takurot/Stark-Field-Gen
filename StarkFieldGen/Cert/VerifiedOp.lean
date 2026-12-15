@@ -106,6 +106,32 @@ def fromIntCert := scalarRecipeCert .fromInt
 def fromCheckedCert := scalarRecipeCert .fromChecked
 def fromUncheckedCert := scalarRecipeCert .fromUnchecked
 
+private def avx2Cert (kind : PackedRecipeKind) : VerifiedOp p .monty .avx2 (.packedRecipe kind) where
+  params := ⟨mu, params⟩
+  prog := .avx2Recipe ⟨kind, p, mu⟩
+  spec := avx2Recipe_correct params kind
+
+private def neonCert (kind : PackedRecipeKind) : VerifiedOp p .monty .neon (.packedRecipe kind) where
+  params := ⟨mu, params⟩
+  prog := .neonRecipe ⟨kind, p, mu⟩
+  spec := neonRecipe_correct params kind
+
+def avx2AddCert := avx2Cert .add
+def avx2SubCert := avx2Cert .sub
+def avx2NegCert := avx2Cert .neg
+def avx2MulCert := avx2Cert .mul
+def avx2SquareCert := avx2Cert .square
+def avx2HalveCert := avx2Cert .halve
+def avx2InterleaveCert := avx2Cert .interleave
+
+def neonAddCert := neonCert .add
+def neonSubCert := neonCert .sub
+def neonNegCert := neonCert .neg
+def neonMulCert := neonCert .mul
+def neonSquareCert := neonCert .square
+def neonHalveCert := neonCert .halve
+def neonInterleaveCert := neonCert .interleave
+
 end BabyBear
 
 def phaseZeroCerts : List CertEntry := [cert% BabyBear.mulCert]
@@ -115,6 +141,13 @@ def allCerts : List CertEntry := [
   cert% BabyBear.mulCert, cert% BabyBear.squareCert, cert% BabyBear.halveCert,
   cert% BabyBear.canonicalCert, cert% BabyBear.canonical64Cert,
   cert% BabyBear.expCert, cert% BabyBear.inverseCert, cert% BabyBear.fromIntCert,
-  cert% BabyBear.fromCheckedCert, cert% BabyBear.fromUncheckedCert]
+  cert% BabyBear.fromCheckedCert, cert% BabyBear.fromUncheckedCert,
+  cert% BabyBear.avx2AddCert, cert% BabyBear.avx2SubCert,
+  cert% BabyBear.avx2NegCert, cert% BabyBear.avx2MulCert,
+  cert% BabyBear.avx2SquareCert, cert% BabyBear.avx2HalveCert,
+  cert% BabyBear.avx2InterleaveCert, cert% BabyBear.neonAddCert,
+  cert% BabyBear.neonSubCert, cert% BabyBear.neonNegCert,
+  cert% BabyBear.neonMulCert, cert% BabyBear.neonSquareCert,
+  cert% BabyBear.neonHalveCert, cert% BabyBear.neonInterleaveCert]
 
 end StarkFieldGen
