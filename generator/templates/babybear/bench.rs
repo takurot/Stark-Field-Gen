@@ -15,16 +15,17 @@ use p3_field::{Field, PackedValue, PrimeCharacteristicRing, PrimeField32, TwoAdi
 const ELEMENTS: usize = 4096;
 const SAMPLES: usize = 40;
 
-fn inputs<F: PrimeCharacteristicRing>(seed: u32) -> Vec<F> {
+#[repr(align(64))]
+struct CacheAligned<T>(T);
+
+fn inputs<F: PrimeCharacteristicRing>(seed: u32) -> [F; ELEMENTS] {
     let mut word = seed;
-    (0..ELEMENTS)
-        .map(|_| {
-            word ^= word << 13;
-            word ^= word >> 17;
-            word ^= word << 5;
-            F::from_u32(word)
-        })
-        .collect()
+    std::array::from_fn(|_| {
+        word ^= word << 13;
+        word ^= word >> 17;
+        word ^= word << 5;
+        F::from_u32(word)
+    })
 }
 
 fn dot<P: PrimeCharacteristicRing + Copy>(a: &[P], b: &[P]) -> P {
@@ -37,9 +38,9 @@ fn elementwise<P: PrimeCharacteristicRing + Copy>(
     name: &str,
     a: &[P],
     b: &[P],
+    output: &mut [P],
     f: impl Fn(P, P) -> P,
 ) {
-    let mut output = vec![P::ZERO; a.len()];
     let mut group = criterion.benchmark_group(operation);
     group.throughput(Throughput::Elements(ELEMENTS as u64));
     group.bench_function(name, |bencher| {
@@ -53,13 +54,15 @@ fn elementwise<P: PrimeCharacteristicRing + Copy>(
 }
 
 fn compare<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
-    let left = inputs::<F>(17);
-    let right = inputs::<F>(23);
-    let a = F::Packing::pack_slice(&left);
-    let b = F::Packing::pack_slice(&right);
-    elementwise(criterion, "add", name, a, b, |x, y| x + y);
-    elementwise(criterion, "mul", name, a, b, |x, y| x * y);
-    elementwise(criterion, "square", name, a, b, |x, _| x.square());
+    let left = CacheAligned(inputs::<F>(17));
+    let right = CacheAligned(inputs::<F>(23));
+    let mut output = CacheAligned([F::ZERO; ELEMENTS]);
+    let a = F::Packing::pack_slice(&left.0);
+    let b = F::Packing::pack_slice(&right.0);
+    let output = F::Packing::pack_slice_mut(&mut output.0);
+    elementwise(criterion, "add", name, a, b, output, |x, y| x + y);
+    elementwise(criterion, "mul", name, a, b, output, |x, y| x * y);
+    elementwise(criterion, "square", name, a, b, output, |x, _| x.square());
 
     let mut group = criterion.benchmark_group("dot");
     group.throughput(Throughput::Elements(ELEMENTS as u64));
@@ -79,7 +82,7 @@ fn compare<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
     group.throughput(Throughput::Elements(ELEMENTS as u64));
     group.bench_function(name, |bencher| {
         bencher.iter_batched(
-            || left.clone(),
+            || left.0.to_vec(),
             |values| dft.dft(values),
             BatchSize::LargeInput,
         );
@@ -104,12 +107,12 @@ fn main() {
     assert_eq!(generated_width, upstream_width);
     assert_eq!(
         Radix2Dit::<Generated>::default()
-            .dft(inputs(17))
+            .dft(inputs::<Generated>(17).to_vec())
             .iter()
             .map(PrimeField32::as_canonical_u32)
             .collect::<Vec<_>>(),
         Radix2Dit::<Upstream>::default()
-            .dft(inputs(17))
+            .dft(inputs::<Upstream>(17).to_vec())
             .iter()
             .map(PrimeField32::as_canonical_u32)
             .collect::<Vec<_>>()
