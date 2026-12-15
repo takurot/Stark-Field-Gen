@@ -96,9 +96,10 @@ theorem avx2Recipe_correct {p mu : ℕ} (h : Params p mu) (kind : PackedRecipeKi
       ⟨Monty.AVX2.neg_matches_scalar i h ha, Monty.AVX2.neg_correct i h ha⟩
   | mul => exact fun _ _ i ha hb =>
       ⟨Monty.AVX2.mul_matches_scalar i h ha hb, Monty.AVX2.mul_correct i h ha hb⟩
-  | square => exact fun _ i ha =>
-      ⟨Monty.AVX2.square_matches_scalar i h ha, by simpa only [pow_two] using
-        Monty.AVX2.square_correct i h ha⟩
+  | square =>
+    intro a i ha
+    refine ⟨Monty.AVX2.square_matches_scalar i h ha, ?_⟩
+    simpa only [pow_two] using (Monty.AVX2.square_correct i h ha)
   | halve => exact fun _ i ha =>
       ⟨Monty.AVX2.halve_matches_scalar i h ha, Monty.AVX2.halve_correct i h ha⟩
   | interleave =>
@@ -120,9 +121,10 @@ theorem neonRecipe_correct {p mu : ℕ} (h : Params p mu) (kind : PackedRecipeKi
       ⟨Monty.NEON.neg_matches_scalar i h ha, Monty.NEON.neg_correct i h ha⟩
   | mul => exact fun _ _ i ha hb =>
       ⟨Monty.NEON.mul_matches_scalar i h ha hb, Monty.NEON.mul_correct i h ha hb⟩
-  | square => exact fun _ i ha =>
-      ⟨Monty.NEON.square_matches_scalar i h ha, by simpa only [pow_two] using
-        Monty.NEON.square_correct i h ha⟩
+  | square =>
+    intro a i ha
+    refine ⟨Monty.NEON.square_matches_scalar i h ha, ?_⟩
+    simpa only [pow_two] using (Monty.NEON.square_correct i h ha)
   | halve => exact fun _ i ha =>
       ⟨Monty.NEON.halve_matches_scalar i h ha, Monty.NEON.halve_correct i h ha⟩
   | interleave =>
