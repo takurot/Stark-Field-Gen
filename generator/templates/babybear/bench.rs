@@ -1,10 +1,16 @@
+extern crate r#__sfg_package as generated;
+extern crate criterion;
+extern crate p3_baby_bear;
+extern crate p3_dft;
+extern crate p3_field;
+
 use std::{hint::black_box, time::Duration};
 
 use criterion::{BatchSize, Criterion, Throughput};
+use generated::packing::{BabyBear as Generated, BACKEND_ID};
 use p3_baby_bear::BabyBear as Upstream;
 use p3_dft::{Radix2Dit, TwoAdicSubgroupDft};
 use p3_field::{Field, PackedValue, PrimeCharacteristicRing, PrimeField32, TwoAdicField};
-use verified_babybear::packing::{BabyBear as Generated, BACKEND_ID};
 
 const ELEMENTS: usize = 4096;
 const SAMPLES: usize = 40;
@@ -83,7 +89,7 @@ fn compare<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
 fn main() {
     let generated_width = <Generated as Field>::Packing::WIDTH;
     let upstream_width = <Upstream as Field>::Packing::WIDTH;
-    let expected = std::env::var("SFG_BENCH_BACKEND").expect("set expected backend");
+    let expected = std::env::var("SFG_BENCH_BACKEND").unwrap_or_else(|_| BACKEND_ID.to_owned());
     let upstream_backend = if upstream_width == 1 {
         "fallback"
     } else if cfg!(target_arch = "aarch64") && upstream_width == 4 {
