@@ -12,6 +12,8 @@ import StarkFieldGen.Ops.MontyConvert
 import StarkFieldGen.Ops.MontyPower
 import StarkFieldGen.Ops.AVX2Monty
 import StarkFieldGen.Ops.AVX2ScalarAgreement
+import StarkFieldGen.Ops.NEONMonty
+import StarkFieldGen.Ops.NEONScalarAgreement
 import StarkFieldGen.Cert.Spec
 import StarkFieldGen.Cert.VerifiedOp
 import StarkFieldGen.Cert.Json
