@@ -10,3 +10,7 @@ CI の `babybear-benchmark` ジョブは、証明パイプラインで生成し�
 RUSTFLAGS='-C target-cpu=x86-64-v3' SFG_BENCH_BACKEND=avx2 \
   scripts/bench-babybear.sh target/native-babybear target/babybear-benchmark
 ```
+
+## v0.2.0 の測定記録
+
+コミット `78c547435828990351216f836246d15837bf4336` の3構成の測定条件、中央値、判定と生データをワークフローに記録する。[BabyBear 性能試験 CI](https://github.com/takurot/Stark-Field-Gen/actions/runs/49601333571)
