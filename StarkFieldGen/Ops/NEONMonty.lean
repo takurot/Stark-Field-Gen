@@ -27,7 +27,7 @@ def mul (p mu : Nat) (a b : Lanes) : Lanes :=
   let cHi := vqdmulhq_s32 a b
   let qpHi := vqdmulhq_s32 (quotientWord mu a b) (splat p)
   let d := vhsubq_s32 cHi qpHi
-  vmlsq_u32 d (vcltq_s32 cHi qpHi) (splat p)
+  vminq_u32 d (vaddq_u32 d (splat p))
 
 def square (p mu : Nat) (a : Lanes) : Lanes := mul p mu a a
 
@@ -226,18 +226,18 @@ theorem quotientWord_lane {mu : Nat} {a b : Lanes} (i : Fin 4) :
 
 private theorem correctedWord {d : Int} {p : Nat} (hp : p < 0x80000000)
     (hlo : -(p : Int) < d) (hhi : d < (p : Int)) :
-    ((word d - (if d < 0 then (0xffffffff : UInt32) else 0) * UInt32.ofNat p).toNat : Int) =
+    ((min (word d) (word d + UInt32.ofNat p)).toNat : Int) =
       if d < 0 then d + p else d := by
   have hp' : (UInt32.ofNat p).toNat = p := UInt32.toNat_ofNat_of_lt' (show p < 2 ^ 32 by omega)
+  rw [unsignedMin, UInt32.toNat_add, hp']
+  have hw := word_toNat d
   by_cases h : d < 0
-  · rw [ite_eq_left h, UInt32.toNat_sub, UInt32.toNat_mul, hp']
-    change (((2 ^ 32 - ((2 ^ 32 - 1) * p % 2 ^ 32) + (word d).toNat) % 2 ^ 32 : Nat) : Int) = _
-    have hprod : (2 ^ 32 - 1) * p % 2 ^ 32 = 2 ^ 32 - p := by omega
-    rw [hprod]
-    have hw := word_toNat d
+  · have hsum : ((word d).toNat + p) % 2 ^ 32 = (d + p).toNat := by omega
+    rw [ite_eq_left h, hsum, Nat.min_eq_right (by omega)]
     omega
-  · have hw := word_toNat d
-    simpa [h, Int.emod_eq_of_lt (by omega : 0 ≤ d) (by omega : d < 0x100000000)] using hw
+  · have hsum : (word d).toNat + p < 2 ^ 32 := by omega
+    rw [ite_eq_right h, Nat.mod_eq_of_lt hsum, Nat.min_eq_left (by omega)]
+    omega
 
 private theorem differenceRange {p c qp d : Int} (hd : c - qp = 0x100000000 * d)
     (hc0 : 0 ≤ c) (hc1 : c < 0x80000000 * p)
@@ -300,15 +300,12 @@ theorem mul_lane {p mu : Nat} {a b : Lanes} (i : Fin 4)
   have hdiffWord : vhsubq_s32 cHi qpHi i = word d := by
     change word ((signed (cHi i) - signed (qpHi i)) / 2) = word d
     rw [hcSigned, hqpSigned, hdiff.1]
-  have hmask : vcltq_s32 cHi qpHi i = if d < 0 then 0xffffffff else 0 := by
-    change (if decide (signed (cHi i) < signed (qpHi i)) then (0xffffffff : UInt32) else 0) = _
-    change signed (cHi i) = 2 * c / 0x100000000 at hcSigned
-    change signed (qpHi i) = 2 * qp / 0x100000000 at hqpSigned
-    simp only [hcSigned, hqpSigned, hdiff.2, decide_eq_true_eq]
   obtain ⟨hlo, hhi⟩ := differenceRange hd hc0 hc1 hqlo hqhi
   have hresult : ((mul p mu a b i).toNat : Int) = (if d < 0 then d + p else d) := by
-    change (((vhsubq_s32 cHi qpHi i) - vcltq_s32 cHi qpHi i * UInt32.ofNat p).toNat : Int) = _
-    rw [hdiffWord, hmask]
+    let w := vhsubq_s32 cHi qpHi i
+    change ((min w (w + UInt32.ofNat p)).toNat : Int) = _
+    change w = word d at hdiffWord
+    rw [hdiffWord]
     exact correctedWord hp hlo hhi
   exact ⟨hresult, correctedRange hresult hhi⟩
 
