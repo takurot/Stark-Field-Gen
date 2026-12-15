@@ -244,25 +244,38 @@ fn require_trusted_ancestry(home: &Path) -> Result<(), Error> {
 }
 
 fn test_copy(repo: &Path, root: &Path, copy: &Path) -> Result<(), Error> {
-    for dir in copy.ancestors() {
-        for config in [".cargo/config", ".cargo/config.toml"] {
-            let path = dir.join(config);
-            match fs::symlink_metadata(&path) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(Error::environment(error)),
-                Ok(_) => {
-                    return Err(Error::environment(format!(
-                        "unexpected Cargo configuration at {}",
-                        path.display()
-                    )))
+    // Cargo discovers configuration from its working directory, independently of --manifest-path.
+    // Use the filesystem root so neither the generated crate nor any ancestor can supply config.
+    let cargo_config = Path::new("/.cargo");
+    match fs::symlink_metadata(cargo_config) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(Error::environment(error)),
+        Ok(metadata) if metadata.is_dir() => {
+            require_trusted_ancestry(cargo_config)?;
+            for filename in ["config", "config.toml"] {
+                let path = cargo_config.join(filename);
+                match fs::symlink_metadata(&path) {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(Error::environment(error)),
+                    Ok(_) => {
+                        return Err(Error::environment(format!(
+                            "unexpected Cargo configuration at {}",
+                            path.display()
+                        )))
+                    }
                 }
             }
+        }
+        Ok(_) => {
+            return Err(Error::environment(
+                "root Cargo configuration path is not a directory",
+            ))
         }
     }
     let tool =
         |name: &str| crate::provenance::pinned_rust_tool(repo, name).map_err(Error::environment);
     let status = Command::new(tool("cargo")?)
-        .current_dir(copy)
+        .current_dir("/")
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", root)
@@ -270,7 +283,15 @@ fn test_copy(repo: &Path, root: &Path, copy: &Path) -> Result<(), Error> {
         .env("CARGO_TARGET_DIR", root.join("target"))
         .env("RUSTC", tool("rustc")?)
         .env("RUSTDOC", tool("rustdoc")?)
-        .args(["test", "--locked", "--all-features", "-j", "1"])
+        .args([
+            "test",
+            "--locked",
+            "--all-features",
+            "-j",
+            "1",
+            "--manifest-path",
+        ])
+        .arg(copy.join("Cargo.toml"))
         .status()
         .map_err(Error::environment)?;
     if status.success() {
