@@ -46,6 +46,7 @@ jobs:
           mkdir "$scratch/bin" "$scratch/foreign-home"
           chmod 700 "$scratch/foreign-home"
           ln -s "$(command -v git)" "$scratch/bin/git"
+          ln -s "$(command -v rustc)" "$scratch/bin/rustc"
           cat > "$scratch/bin/lake" <<'EOF'
           #!/bin/sh
           [ "$1" = "--version" ]
@@ -53,7 +54,13 @@ jobs:
           chmod +x "$scratch/bin/lake"
           PATH="$scratch/bin" target/debug/stark-field-gen generate --config examples/babybear-fallback.toml --out target/configured-babybear
           jq -e --slurpfile verified target/verified-manifest.json \
-            '.verification_status == "verified" and .ir_manifest == $verified[0]' target/configured-babybear/PROVENANCE.json
+            '(.proofs.declarations | map(.declaration)) as $checked |
+            .verification_status == "verified" and .ir_manifest == $verified[0] and
+            all(.ir_manifest.entries[]; .cert as $cert | $checked | index($cert) != null) and
+            .lean.source_tree_sha256 != null and .lean.mathlib_commit != null and
+            .tcb.rustc.release != null and .tcb.llvm.version != null and
+            .p3_field_version == "0.8.0" and .rust_version == "1.99" and
+            (.files | has("PROVENANCE.json") | not)' target/configured-babybear/PROVENANCE.json
           mkdir -m 700 "$scratch/foreign-home/.stark-field-gen-cache-v1"
           for record in "$HOME"/.stark-field-gen-cache-v1/*; do
             if [ "${record##*/}" != issuer ]; then
@@ -97,7 +104,10 @@ jobs:
             examples/babybear-fallback.toml > target/babybear-native.toml
           cargo run --locked -- generate --config target/babybear-native.toml \
             --conformance-dir target/conformance --out target/native-babybear
-          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-babybear/PROVENANCE.json
+          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"] and
+            .compatibility == ["trait", "type_substitution", "wire"] and
+            .packing_conformance[0].cpu_features == ["avx", "avx2"] and
+            .packing_conformance[1].cpu_features == ["neon"]' target/native-babybear/PROVENANCE.json
           export SFG_EXPECT_PACKING_WIDTH=1 RUSTFLAGS='-C target-feature=+avx,-avx2'
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib
           export SFG_EXPECT_PACKING_WIDTH=8 RUSTFLAGS='-C target-feature=+avx2'

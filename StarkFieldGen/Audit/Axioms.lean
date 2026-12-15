@@ -162,7 +162,7 @@ def unauditedModules (env : Environment) : IO (Array Violation) := do
   return modules.filter (!env.header.moduleNames.contains ·) |>.map
     (Violation.mk "module" · "is not imported by any root, so it is not audited")
 
-def run (extraRoots : Array Name) (registry : Name) : IO UInt32 := do
+def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false) : IO UInt32 := do
   initSearchPath (← findSysroot)
   let env ← importModules ((defaultRoots ++ extraRoots).map ({ module := · })) {}
   let moduleViolations ← unauditedModules env
@@ -188,16 +188,28 @@ def run (extraRoots : Array Name) (registry : Name) : IO UInt32 := do
   let summary := s!"{decls.size} declarations in {audited.length} audited modules, " ++
     s!"{certs.size} certificate(s) in {registry}"
   if violations.isEmpty then
-    IO.println s!"axiomcheck: OK, {summary}"
+    if jsonReport then
+      let theorems := decls.filter fun name => match env.find? name with
+        | some (.thmInfo _) => true
+        | _ => false
+      let names := (theorems ++ certs).qsort fun x y => x.toString < y.toString
+      let report : StateM (NameMap NameSet) (Array Json) := names.mapM fun decl => do
+        let axioms := (← axiomsOf env decl).toList.map Name.toString |>.mergeSort
+        return Json.mkObj [("declaration", toJson decl.toString), ("axioms", toJson axioms)]
+      IO.println (Json.mkObj [("version", toJson (1 : Nat)),
+        ("declarations", .arr (report.run {}).1)]).compress
+    else
+      IO.println s!"axiomcheck: OK, {summary}"
     return 0
   IO.eprintln s!"axiomcheck: {violations.size} violation(s), {summary}"
   return 1
 
 def main : List String → IO UInt32
   | [] => run #[] ``StarkFieldGen.allCerts
+  | ["--json"] => run #[] ``StarkFieldGen.allCerts true
   | [module, registry] => run #[module.toName] registry.toName
   | _ => do
-    IO.eprintln "usage: lake exe axiomcheck [MODULE REGISTRY]"
+    IO.eprintln "usage: lake exe axiomcheck [--json | MODULE REGISTRY]"
     return 2
 
 end StarkFieldGen.Audit

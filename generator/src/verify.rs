@@ -44,6 +44,8 @@ pub struct Verified {
     pub manifest: Value,
     pub ops: Vec<Collated>,
     pub constants: BabyBearConstants,
+    pub audit: crate::provenance::AuditReport,
+    pub lean_inputs: Value,
 }
 
 pub fn require_babybear(config: &Config) -> Result<(), Error> {
@@ -124,12 +126,13 @@ pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
     fs::write(&config_file, config).map_err(Error::environment)?;
 
     checked(lake(&["-H", "build"]), 1)?;
-    checked(lake(&["-H", "exe", "axiomcheck"]), 1)?;
+    let axioms = checked(lake(&["-H", "exe", "axiomcheck", "--json"]), 1)?.stdout;
     let mut manifest = lake(&["-H", "exe", "manifest"]);
     manifest
         .args([&output, &config_file])
         .env("SFG_GENERATOR_REV", &revision);
     checked(manifest, 1)?;
+    fs::write(output.join("axioms.json"), &axioms).map_err(Error::environment)?;
     if before != verification_key(&repo, &revision, config)? {
         return Err(Error::verification(
             "verification inputs changed while Lean was running",
@@ -156,6 +159,7 @@ pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
         if let Ok(ir) = ir {
             let bundle = crate::cache::Bundle {
                 manifest: manifest_bytes,
+                axioms,
                 ir,
             };
             let _ = cache.store(&before, &bundle);
@@ -194,6 +198,9 @@ fn read_verified(
         .baby_bear_constants
         .ok_or_else(|| Error::verification("verified manifest is missing BabyBear constants"))?;
     constants.check().map_err(Error::verification)?;
+    let axioms = fs::read(output.join("axioms.json")).map_err(Error::verification)?;
+    let audit = crate::provenance::AuditReport::parse(&axioms, &collated.ops)
+        .map_err(Error::verification)?;
     let manifest = serde_json::from_slice(&collated.bytes).map_err(Error::verification)?;
 
     Ok((
@@ -202,6 +209,8 @@ fn read_verified(
             manifest,
             ops: collated.ops,
             constants,
+            audit,
+            lean_inputs: crate::provenance::lean_inputs(repo).map_err(Error::verification)?,
         },
         collated.bytes,
     ))
