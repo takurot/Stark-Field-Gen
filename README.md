@@ -64,6 +64,11 @@ successful native CI jobs. The generated alias selects a native packed type when
 the build target and all required CPU features match the record. The generated crate includes SIMD arithmetic and interleave for the admitted
 native backends.
 
+Set `integrations.plonky3_compat = true` and `integrations.serde = true` in the
+generator configuration to enable the Plonky3 0.8.0 traits by default in the
+generated crate. The `integrations.bytemuck` and `integrations.rand` settings
+enable byte inspection and rejection sampling, respectively.
+
 ## Roadmap
 
 | Phase | Scope |

@@ -774,6 +774,7 @@ name = "sfg-generated-package"
 version = "0.0.0"
 dependencies = [
  "bytemuck",
+ "num-bigint",
  "p3-baby-bear",
  "p3-dft",
  "p3-field",
