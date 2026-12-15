@@ -156,12 +156,11 @@ fn integer_conversion_boundaries() {
                 <$t>::MIN as $wide,
                 <$t>::MAX as $wide,
             ] {
-                if let Some(value) = <$t>::try_from(value).ok() {
-                    let expected = (min..=max)
-                        .contains(&(value as $wide))
-                        .then(|| $convert(value));
+                let input = value as $t;
+                if input as $wide == value {
+                    let expected = (min..=max).contains(&value).then(|| $convert(input));
                     assert_eq!(
-                        $checked(value),
+                        $checked(input),
                         expected,
                         "{} input {}",
                         stringify!($t),
