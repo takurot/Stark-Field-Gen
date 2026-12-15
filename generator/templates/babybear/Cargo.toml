@@ -1,0 +1,29 @@
+[package]
+name = "sfg-generated-package"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+bytemuck = { version = "1", default-features = false, optional = true }
+p3-field = { version = "=0.8.0", default-features = false, optional = true }
+rand = { version = "0.10", default-features = false, optional = true }
+serde = { version = "1", default-features = false, features = ["derive"], optional = true }
+
+[features]
+# p3-field requires alloc.
+plonky3 = ["dep:p3-field", "serde"]
+serde = ["dep:serde"]
+bytemuck = ["dep:bytemuck"]
+rand = ["dep:rand"]
+
+[dev-dependencies]
+p3-baby-bear = "=0.8.0"
+p3-dft = "=0.8.0"
+p3-field = "=0.8.0"
+p3-field-testing = "=0.8.0"
+p3-matrix = "=0.8.0"
+serde_json = "1"
+
+[workspace]

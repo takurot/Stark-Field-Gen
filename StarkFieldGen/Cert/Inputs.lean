@@ -19,9 +19,6 @@ def fixedPaths : Array String :=
 /-- The directory whose `.lean` files at any depth are inputs. -/
 def sourceRoot : String := "StarkFieldGen"
 
-/-- Phase 0 has no configuration file, so the configuration input is empty. -/
-def configBytes : ByteArray := .empty
-
 /-- A symlink is refused rather than followed, so the digest covers exactly the bytes in the
 tree. -/
 private def symlinkError (path : String) : IO.Error :=
@@ -50,7 +47,7 @@ private def pushRecord (records content : ByteArray) (label : String) : ByteArra
   (records ++ (Sha256.hexDigest content).toUTF8 ++ label.toUTF8).push 0
 
 /-- SHA-256 of the records of the input files in path order, then of the configuration. -/
-def digest : IO String := do
+def digest (configBytes : ByteArray := .empty) : IO String := do
   let mut records := ByteArray.empty
   for path in ← paths do
     records := pushRecord records (← IO.FS.readBinFile path) path

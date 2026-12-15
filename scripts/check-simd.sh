@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+    printf 'usage: %s <avx2|neon> <record.json>\n' "$0" >&2
+    exit 2
+fi
+
+cd "$(dirname "$0")/.."
+backend=$1
+record=$2
+case "$backend" in
+    avx2) module=AVX2; arch=x86_64 ;;
+    neon) module=NEON; arch=aarch64 ;;
+    *) printf 'unknown SIMD backend: %s\n' "$backend" >&2; exit 2 ;;
+esac
+
+rustc_version=$(rustc -vV)
+target=$(sed -n 's/^host: //p' <<<"$rustc_version")
+if [[ "$target" != "$arch"-* ]]; then
+    printf '%s conformance requires a native %s Rust target, got %s\n' "$backend" "$arch" "$target" >&2
+    exit 1
+fi
+
+out_dir=$(dirname "$record")
+mkdir -p "$out_dir"
+scratch=$(mktemp -d "$out_dir/.sfg-simd.XXXXXX")
+trap 'rm -r "$scratch"' EXIT
+
+model="StarkFieldGen/IR/$module.lean"
+vectors="test/conformance/$module.lean"
+runner="test/conformance/$backend.rs"
+flags=(--edition=2021 -D warnings -C opt-level=2 --target "$target")
+revision=$(git rev-parse HEAD)
+hash() {
+    shasum -a 256 "$1" | cut -d ' ' -f 1
+}
+model_sha=$(hash "$model")
+runner_sha=$(hash "$runner")
+vectors_source_sha=$(hash "$vectors")
+
+lake build "StarkFieldGen.IR.$module" >&2
+lake env lean --run "$vectors" >"$scratch/vectors.tsv"
+if [[ ! -s "$scratch/vectors.tsv" ]]; then
+    printf 'Lean emitted no %s reference cases\n' "$backend" >&2
+    exit 1
+fi
+rustc "${flags[@]}" "$runner" -o "$scratch/runner"
+cases=$("$scratch/runner" <"$scratch/vectors.tsv")
+rows=$(wc -l <"$scratch/vectors.tsv")
+if [[ ! "$cases" =~ ^[1-9][0-9]*$ ]] || (( cases != rows )); then
+    printf 'Rust did not report checking all %s reference cases\n' "$backend" >&2
+    exit 1
+fi
+if [[ "$model_sha" != "$(hash "$model")" || "$runner_sha" != "$(hash "$runner")" ||
+    "$vectors_source_sha" != "$(hash "$vectors")" || "$revision" != "$(git rev-parse HEAD)" ]]; then
+    printf '%s conformance inputs changed during the run\n' "$backend" >&2
+    exit 1
+fi
+
+jq -n \
+    --arg backend "$backend" --arg target "$target" \
+    --arg model "$model_sha" --arg intrinsics "$runner_sha" \
+    --arg fixture "$(hash "$scratch/vectors.tsv")" --arg vectors_source "$vectors_source_sha" \
+    --arg rustc "$rustc_version" --arg revision "$revision" --argjson cases "$cases" \
+    --args '{
+        schema_version: 1, backend: $backend, target: $target, cpu_features: [$backend],
+        model_sha256: $model, intrinsics_sha256: $intrinsics, fixture_sha256: $fixture,
+        fixture_source_sha256: $vectors_source, cases: $cases, rustc: $rustc,
+        rustc_flags: $ARGS.positional, revision: $revision
+    }' -- "${flags[@]}" >"$scratch/record.json"
+mv "$scratch/record.json" "$record"

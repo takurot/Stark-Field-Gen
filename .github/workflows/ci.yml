@@ -30,6 +30,33 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - name: Proof to tested crate
         run: scripts/pipeline.sh
+      - name: Configured BabyBear crate
+        run: |
+          cargo run --locked -- generate --config examples/babybear-fallback.toml --out target/configured-babybear
+          cargo test --locked --all-features --manifest-path target/configured-babybear/Cargo.toml
+
+  simd-conformance:
+    strategy:
+      matrix:
+        include:
+          - backend: avx2
+            runner: ubuntu-latest
+          - backend: neon
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          use-mathlib-cache: true
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: scripts/check-simd.sh ${{ matrix.backend }} target/conformance.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: conformance-${{ matrix.backend }}
+          path: target/conformance.json
+          if-no-files-found: error
 
   rust:
     runs-on: ubuntu-latest
