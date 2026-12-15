@@ -107,10 +107,8 @@ packed_value!(PackedNeon, 4);
 impl PackedAvx2 {
     #[inline]
     pub fn to_register(&self) -> core::arch::x86_64::__m256i {
-        use core::arch::x86_64::_mm256_loadu_si256;
-        // SAFETY: The eight transparent u32 lanes supply 32 readable bytes. The intrinsic
-        // accepts unaligned input, and this module is built with AVX2 enabled.
-        unsafe { _mm256_loadu_si256(self.0.as_ptr().cast()) }
+        // SAFETY: Both values contain eight contiguous initialized u32 lanes.
+        unsafe { core::mem::transmute::<Self, core::arch::x86_64::__m256i>(*self) }
     }
 
     pub fn try_from_register(value: core::arch::x86_64::__m256i) -> Option<Self> {
@@ -125,12 +123,9 @@ impl PackedAvx2 {
     // Callers either check each lane or obtain the register from a certified operation.
     #[inline]
     fn from_register(value: core::arch::x86_64::__m256i) -> Self {
-        use core::arch::x86_64::_mm256_storeu_si256;
-        let mut lanes = [0; 8];
-        // SAFETY: The array supplies 32 writable bytes. The intrinsic accepts unaligned
-        // output, and this module is built with AVX2 enabled.
-        unsafe { _mm256_storeu_si256(lanes.as_mut_ptr().cast(), value) };
-        Self(lanes.map(BabyBear))
+        // SAFETY: Both values contain eight contiguous u32 lanes, and every u32 bit pattern
+        // is valid in memory. The caller checks or proves the field storage invariant.
+        unsafe { core::mem::transmute::<core::arch::x86_64::__m256i, Self>(value) }
     }
 }
 
