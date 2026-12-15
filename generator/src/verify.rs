@@ -8,7 +8,7 @@ use serde_json::Value;
 use stark_field_gen::config::{Architecture, Config};
 use stark_field_gen::manifest::{
     collate_configured, configured_inputs_digest, hex_digest, BabyBearConstants, Collated,
-    BABYBEAR_MUL, P0_REQUIRED,
+    BABYBEAR_MUL, BABYBEAR_SCALAR,
 };
 
 pub struct Error {
@@ -190,7 +190,7 @@ fn read_verified(
     revision: &str,
     config: &[u8],
 ) -> Result<(Verified, Vec<u8>), Error> {
-    let collated = collate_configured(output, repo, revision, P0_REQUIRED, config)
+    let collated = collate_configured(output, repo, revision, BABYBEAR_SCALAR, config)
         .map_err(Error::verification)?;
     let constants = collated
         .manifest

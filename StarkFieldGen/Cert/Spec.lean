@@ -1,6 +1,7 @@
 import StarkFieldGen.IR.Semantics
 import StarkFieldGen.IR.Check
 import StarkFieldGen.Field.Monty
+import StarkFieldGen.Cert.ScalarRecipe
 
 /-!
 # Required statements for certificates
@@ -39,14 +40,39 @@ inductive Backend where
   deriving DecidableEq, Repr
 
 inductive OpKind where
-  | mul
+  | add | sub | neg | double | mul | square | halve | asCanonicalU32
+  | scalarRecipe (kind : ScalarRecipeKind)
   deriving DecidableEq, Repr
 
-def Required (p : ℕ) : Rep → Backend → OpKind → Program → Prop
-  | .monty, .scalar, .mul, prog =>
-    wellTyped prog = true ∧
-    prog.sig? = some ([.u32, .u32], [.u32]) ∧
-    ∀ a b, a ∈ V p → b ∈ V p →
-      ∃ c, eval prog [a, b] = some [c] ∧ c ∈ V p ∧ interp p c = interp p a * interp p b
+inductive CertifiedCode where
+  | straightLine (program : Program)
+  | scalarRecipe (code : ScalarRecipe)
+
+instance : Coe Program CertifiedCode where
+  coe := .straightLine
+
+private def Unary (p : ℕ) (prog : Program) (f : ZMod p → ZMod p) : Prop :=
+  wellTyped prog = true ∧ prog.sig? = some ([.u32], [.u32]) ∧
+  ∀ a, a ∈ V p →
+    ∃ c, eval prog [a] = some [c] ∧ c ∈ V p ∧ interp p c = f (interp p a)
+
+private def Binary (p : ℕ) (prog : Program) (f : ZMod p → ZMod p → ZMod p) : Prop :=
+  wellTyped prog = true ∧ prog.sig? = some ([.u32, .u32], [.u32]) ∧
+  ∀ a b, a ∈ V p → b ∈ V p →
+    ∃ c, eval prog [a, b] = some [c] ∧ c ∈ V p ∧ interp p c = f (interp p a) (interp p b)
+
+def Required (p : ℕ) : Rep → Backend → OpKind → CertifiedCode → Prop
+  | .monty, .scalar, .add, .straightLine prog => Binary p prog (· + ·)
+  | .monty, .scalar, .sub, .straightLine prog => Binary p prog (· - ·)
+  | .monty, .scalar, .neg, .straightLine prog => Unary p prog (- ·)
+  | .monty, .scalar, .double, .straightLine prog => Unary p prog (fun a => a + a)
+  | .monty, .scalar, .mul, .straightLine prog => Binary p prog (· * ·)
+  | .monty, .scalar, .square, .straightLine prog => Unary p prog (· ^ (2 : ℕ))
+  | .monty, .scalar, .halve, .straightLine prog => Unary p prog (· * (2 : ZMod p)⁻¹)
+  | .monty, .scalar, .asCanonicalU32, .straightLine prog =>
+    wellTyped prog = true ∧ prog.sig? = some ([.u32], [.u32]) ∧
+    ∀ a, a ∈ V p → ∃ c, eval prog [a] = some [c] ∧ c < p ∧ c = (interp p a).val
+  | .monty, .scalar, .scalarRecipe kind, .scalarRecipe code => code.Correct p kind
+  | _, _, _, _ => False
 
 end StarkFieldGen

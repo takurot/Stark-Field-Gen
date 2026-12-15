@@ -30,7 +30,7 @@ Target backends are `x86_64` (AVX2, AVX-512), `aarch64` (NEON), and a portable s
 ## BabyBear fallback
 
 Use the proof checkout and its pinned Lean and Rust toolchains. The sample configuration
-generates scalar Montgomery multiplication and the BabyBear constants.
+generates certified scalar BabyBear arithmetic, conversions, and constants.
 
 ```sh
 cargo run --locked -- verify --config examples/babybear-fallback.toml
@@ -62,7 +62,7 @@ For native packing, request `avx2` or `neon` alongside `fallback` and pass
 `--conformance-dir <dir>` with `avx2.json` or `neon.json` from this revision's
 successful native CI jobs. The generated alias selects a native packed type when
 the build target and all required CPU features match the record. The current
-generated arithmetic is scalar Montgomery multiplication.
+generated arithmetic routines use scalar operations.
 
 ## Roadmap
 

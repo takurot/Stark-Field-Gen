@@ -10,7 +10,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use stark_field_gen::ir::TypeError;
 use stark_field_gen::manifest::{
-    collate, collate_configured, configured_inputs_digest, inputs_digest, Refusal, P0_REQUIRED,
+    collate, collate_configured, configured_inputs_digest, inputs_digest, Refusal, BABYBEAR_SCALAR,
+    P0_REQUIRED,
 };
 
 #[test]
@@ -18,7 +19,11 @@ fn a_matching_manifest_is_collated() {
     let collated = Fixture::new("ok").collate().unwrap();
     assert_eq!(collated.len(), 1);
     assert_eq!(collated[0].entry.cert, "StarkFieldGen.BabyBear.mulCert");
-    assert_eq!(collated[0].program.body.len(), 10);
+    let stark_field_gen::manifest::CollatedCode::StraightLine { program, .. } = &collated[0].code
+    else {
+        panic!("phase zero multiplication must be straight-line IR");
+    };
+    assert_eq!(program.body.len(), 10);
 }
 
 #[test]
@@ -45,6 +50,29 @@ fn configured_manifest_binds_exact_config_bytes() {
     assert!(matches!(
         f.collate(),
         Err(Refusal::UnsupportedManifest { version: 2, .. })
+    ));
+}
+
+#[test]
+fn configured_babybear_requires_scalar_arithmetic_entries() {
+    let f = Fixture::new("configured-scalar");
+    let config = b"[field]\nname = \"BabyBear\"\n";
+    let mut manifest = f.manifest();
+    manifest["version"] = 2.into();
+    manifest["inputsDigest"] = configured_inputs_digest(&f.repo, config).unwrap().into();
+    f.write_manifest(&manifest);
+
+    for required in BABYBEAR_SCALAR.iter().filter(|op| op.op != "mul") {
+        let result = collate_configured(&f.manifest_dir, &f.repo, REV, &[*required], config);
+        assert!(
+            matches!(result, Err(Refusal::MissingEntry { .. })),
+            "{}",
+            required.op
+        );
+    }
+    assert!(matches!(
+        collate_configured(&f.manifest_dir, &f.repo, REV, BABYBEAR_SCALAR, config),
+        Err(Refusal::MissingEntry { .. })
     ));
 }
 

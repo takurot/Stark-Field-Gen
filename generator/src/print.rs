@@ -3,9 +3,11 @@
 //! Each instruction becomes one `let` with the fixed template of its op from
 //! `docs/SIMDIR.md`, in program order, with no optimization or reordering (SPEC §2, stage 4).
 
+use std::fmt::Write;
+
 use crate::backend::{self, ApprovedBackend};
 use crate::ir::{Hex, Op, Operand, Ty};
-use crate::manifest::{BabyBearConstants, Collated};
+use crate::manifest::{BabyBearConstants, Collated, CollatedCode, ScalarRecipeKind};
 
 /// The Rust expression for one instruction, from its printed operands.
 fn template(op: Op, a: &[String]) -> String {
@@ -41,7 +43,12 @@ fn tuple(items: &[String]) -> String {
 
 /// One `pub fn` named after the operation. Inputs are the parameters `r0`, `r1`, …
 pub fn print_fn(c: &Collated) -> String {
-    let prog = &c.program;
+    let (prog, regs) = match &c.code {
+        CollatedCode::StraightLine { program, regs } => (program, regs),
+        CollatedCode::ScalarRecipe(kind) => {
+            return print_scalar_recipe(*kind, &c.entry.cert, &c.entry.ir_digest)
+        }
+    };
     let params: Vec<String> = prog
         .inputs
         .iter()
@@ -51,7 +58,7 @@ pub fn print_fn(c: &Collated) -> String {
     let ret: Vec<String> = prog
         .outputs
         .iter()
-        .map(|&r| c.regs[r].rust().to_string())
+        .map(|&r| regs[r].rust().to_string())
         .collect();
     let mut out = format!(
         "/// `{}` on {} stored values, printed from `{}` (IR SHA-256 `{}`).\n",
@@ -81,6 +88,129 @@ pub fn print_fn(c: &Collated) -> String {
     let results: Vec<String> = prog.outputs.iter().map(|r| format!("r{r}")).collect();
     out += &format!("    {}\n}}\n", tuple(&results));
     out
+}
+
+fn print_scalar_recipe(kind: ScalarRecipeKind, cert: &str, digest: &str) -> String {
+    let mut out = format!("/// Printed from `{cert}` (IR SHA-256 `{digest}`).\n");
+    match kind {
+        ScalarRecipeKind::ExpU64 => out.push_str(concat!(
+            "pub fn exp_u64(a: u32, exponent: u64) -> u32 {\n",
+            "    exp_loop(a, exponent, 64)\n",
+            "}\n\n",
+            "fn exp_loop(a: u32, exponent: u64, fuel: u8) -> u32 {\n",
+            "    if fuel == 0 {\n",
+            "        return ONE;\n",
+            "    }\n",
+            "    let acc = exp_loop(mul(a, a), exponent / 2, fuel - 1);\n",
+            "    if exponent % 2 == 0 { acc } else { mul(acc, a) }\n",
+            "}\n",
+        )),
+        ScalarRecipeKind::TryInverse => out.push_str(concat!(
+            "pub fn try_inverse(a: u32) -> Option<u32> {\n",
+            "    if a == 0 { None } else { Some(exp_u64(a, u64::from(MODULUS) - 2)) }\n",
+            "}\n",
+        )),
+        ScalarRecipeKind::AsCanonicalU64 => out.push_str(concat!(
+            "pub fn as_canonical_u64(a: u32) -> u64 {\n",
+            "    u64::from(as_canonical_u32(a))\n",
+            "}\n",
+        )),
+        ScalarRecipeKind::FromInt => out.push_str(concat!(
+            "pub fn from_i128(value: i128) -> u32 {\n",
+            "    from_u128(value.rem_euclid(i128::from(MODULUS)) as u128)\n",
+            "}\n\n",
+            "pub fn from_u128(value: u128) -> u32 {\n",
+            "    let reduced = (value % u128::from(MODULUS)) as u64;\n",
+            "    ((reduced * (1u64 << 32)) % u64::from(MODULUS)) as u32\n",
+            "}\n",
+        )),
+        ScalarRecipeKind::FromChecked => out.push_str(concat!(
+            "pub fn from_i128_checked(value: i128) -> Option<u32> {\n",
+            "    let half = i128::from(MODULUS / 2);\n",
+            "    (-half..=half).contains(&value).then(|| from_i128(value))\n",
+            "}\n\n",
+            "pub fn from_u128_checked(value: u128) -> Option<u32> {\n",
+            "    (value < u128::from(MODULUS)).then(|| from_u128(value))\n",
+            "}\n",
+        )),
+        ScalarRecipeKind::FromUnchecked => out.push_str(concat!(
+            "/// # Safety\n",
+            "/// `value` must fit in an `i64`.\n",
+            "pub unsafe fn from_i128_unchecked(value: i128) -> u32 {\n",
+            "    from_i128(value)\n",
+            "}\n\n",
+            "/// # Safety\n",
+            "/// `value` must fit in a `u64`.\n",
+            "pub unsafe fn from_u128_unchecked(value: u128) -> u32 {\n",
+            "    from_u128(value)\n",
+            "}\n",
+        )),
+    }
+    match kind {
+        ScalarRecipeKind::FromInt
+        | ScalarRecipeKind::FromChecked
+        | ScalarRecipeKind::FromUnchecked => {
+            print_integer_methods(&mut out, kind);
+        }
+        _ => {}
+    }
+    out
+}
+
+fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind) {
+    for (ty, wide, small) in [
+        ("i8", "i128", true),
+        ("i16", "i128", true),
+        ("i32", "i128", false),
+        ("i64", "i128", false),
+        ("isize", "i128", false),
+        ("u8", "u128", true),
+        ("u16", "u128", true),
+        ("u32", "u128", false),
+        ("u64", "u128", false),
+        ("usize", "u128", false),
+    ] {
+        let reduce = format!("from_{wide}(value as {wide})");
+        let method = match kind {
+            ScalarRecipeKind::FromInt => format!(
+                "pub fn from_{ty}(value: {ty}) -> u32 {{
+    {reduce}
+}}"
+            ),
+            ScalarRecipeKind::FromChecked => {
+                let checked = if small {
+                    format!("Some({reduce})")
+                } else {
+                    format!("from_{wide}_checked(value as {wide})")
+                };
+                format!(
+                    "pub fn from_{ty}_checked(value: {ty}) -> Option<u32> {{
+    {checked}
+}}"
+                )
+            }
+            ScalarRecipeKind::FromUnchecked => format!(
+                concat!(
+                    "/// # Safety
+",
+                    "/// All values of `{ty}` meet the input range.
+",
+                    "pub unsafe fn from_{ty}_unchecked(value: {ty}) -> u32 {{
+    {reduce}
+}}",
+                ),
+                ty = ty,
+                reduce = reduce
+            ),
+            _ => unreachable!("integer recipe"),
+        };
+        writeln!(
+            out,
+            "
+{method}"
+        )
+        .unwrap();
+    }
 }
 
 pub fn print_lib(rev: &str, collated: &[Collated]) -> String {
