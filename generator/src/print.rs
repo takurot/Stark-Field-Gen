@@ -8,7 +8,9 @@ use std::fmt::Write;
 use crate::backend::{self, ApprovedBackend};
 use crate::config::Integrations;
 use crate::ir::{Hex, Op, Operand, Ty};
-use crate::manifest::{BabyBearConstants, Collated, CollatedCode, ScalarRecipeKind};
+use crate::manifest::{
+    BabyBearConstants, BabyBearExtension, Collated, CollatedCode, ScalarRecipeKind,
+};
 
 /// The Rust expression for one instruction, from its printed operands.
 fn template(op: Op, a: &[String]) -> String {
@@ -394,6 +396,43 @@ pub fn print_packing(
         files.push((path, module));
     }
     files
+}
+
+pub fn print_extensions(extensions: &[BabyBearExtension]) -> Vec<(&'static str, String)> {
+    let mut data = String::new();
+    for extension in extensions {
+        let generator: Vec<_> = extension.generator.iter().map(|word| word.0).collect();
+        let high: Vec<Vec<_>> = extension
+            .high_two_adic
+            .iter()
+            .map(|row| row.iter().map(|word| word.0).collect())
+            .collect();
+        writeln!(
+            data,
+            "extension_data!({}, {:#x}, {:#x}, {generator:?}, {}, {high:?}, {:?});",
+            extension.degree,
+            extension.w.0,
+            extension.dth_root.0,
+            extension.two_adicity,
+            extension.algebra_id
+        )
+        .unwrap();
+    }
+    vec![
+        ("src/extension_data.rs", data),
+        (
+            "src/plonky3_extension.rs",
+            include_str!("../templates/babybear/plonky3_extension.rs").into(),
+        ),
+        (
+            "src/plonky3_packed_extensions.rs",
+            include_str!("../templates/babybear/plonky3_packed_extensions.rs").into(),
+        ),
+        (
+            "src/plonky3_extension_tests.rs",
+            include_str!("../templates/babybear/plonky3_extension_tests.rs").into(),
+        ),
+    ]
 }
 
 pub const CONSTANT_TESTS: &str = include_str!("../templates/babybear/constants_tests.rs");

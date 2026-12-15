@@ -12,8 +12,8 @@ use stark_field_gen::manifest::{
     bundled_babybear_mul, collate, hex_digest, Collated, CollatedCode, P0_REQUIRED,
 };
 use stark_field_gen::print::{
-    configure_features, print_babybear_constants, print_crate, print_package, print_packing,
-    CONSTANT_TESTS,
+    configure_features, print_babybear_constants, print_crate, print_extensions, print_package,
+    print_packing, CONSTANT_TESTS,
 };
 
 use verify::Error;
@@ -217,27 +217,30 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
     verify::require_babybear(&config)?;
 
-    let (revision, manifest, ops, constants) = match verify::run(input.as_bytes(), false) {
-        Ok(verified) => (
-            Some(verified.revision),
-            Some(verified.manifest),
-            verified.ops,
-            Some(verified.constants),
-        ),
-        Err(error) if allow_unverified => {
-            eprintln!(
-                "warning: generating unverified output after {}",
-                error.message
-            );
-            (
-                None,
-                None,
-                vec![bundled_babybear_mul().map_err(Error::verification)?],
-                None,
-            )
-        }
-        Err(error) => return Err(error),
-    };
+    let (revision, manifest, ops, constants, extensions) =
+        match verify::run(input.as_bytes(), false) {
+            Ok(verified) => (
+                Some(verified.revision),
+                Some(verified.manifest),
+                verified.ops,
+                Some(verified.constants),
+                verified.extensions,
+            ),
+            Err(error) if allow_unverified => {
+                eprintln!(
+                    "warning: generating unverified output after {}",
+                    error.message
+                );
+                (
+                    None,
+                    None,
+                    vec![bundled_babybear_mul().map_err(Error::verification)?],
+                    None,
+                    Vec::new(),
+                )
+            }
+            Err(error) => return Err(error),
+        };
     let approved = match (conformance_dir, revision.as_deref()) {
         (Some(dir), Some(rev)) => approved_packing(&config, Path::new(dir), rev, &ops),
         _ => Vec::new(),
@@ -266,6 +269,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         lib.push_str(&print_babybear_constants(&constants));
         files.push(("src/constants_tests.rs", CONSTANT_TESTS.into()));
         files.extend(print_packing(&approved, &ops));
+        files.extend(print_extensions(&extensions));
     } else {
         lib.insert_str(
             0,

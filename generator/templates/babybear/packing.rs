@@ -5,6 +5,12 @@ mod babybear_traits;
 #[cfg(feature = "plonky3")]
 #[path = "plonky3.rs"]
 mod plonky3;
+#[cfg(feature = "plonky3")]
+#[path = "plonky3_extension.rs"]
+mod plonky3_extension;
+#[cfg(all(test, feature = "plonky3"))]
+#[path = "plonky3_extension_tests.rs"]
+mod plonky3_extension_tests;
 #[cfg(all(test, feature = "plonky3"))]
 #[path = "plonky3_tests.rs"]
 mod plonky3_tests;

@@ -7,8 +7,8 @@ use std::process::{Command, Output};
 use serde_json::Value;
 use stark_field_gen::config::{Architecture, Config};
 use stark_field_gen::manifest::{
-    collate_configured, configured_inputs_digest, hex_digest, BabyBearConstants, Collated,
-    BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
+    collate_configured, configured_inputs_digest, hex_digest, BabyBearConstants, BabyBearExtension,
+    Collated, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
 };
 
 pub struct Error {
@@ -44,6 +44,7 @@ pub struct Verified {
     pub manifest: Value,
     pub ops: Vec<Collated>,
     pub constants: BabyBearConstants,
+    pub extensions: Vec<BabyBearExtension>,
 }
 
 pub fn require_babybear(config: &Config) -> Result<(), Error> {
@@ -194,6 +195,11 @@ fn read_verified(
         .baby_bear_constants
         .ok_or_else(|| Error::verification("verified manifest is missing BabyBear constants"))?;
     constants.check().map_err(Error::verification)?;
+    let extensions = collated
+        .manifest
+        .baby_bear_extensions
+        .ok_or_else(|| Error::verification("verified manifest is missing BabyBear extensions"))?;
+    BabyBearExtension::check_all(&extensions).map_err(Error::verification)?;
     let manifest = serde_json::from_slice(&collated.bytes).map_err(Error::verification)?;
 
     Ok((
@@ -202,6 +208,7 @@ fn read_verified(
             manifest,
             ops: collated.ops,
             constants,
+            extensions,
         },
         collated.bytes,
     ))

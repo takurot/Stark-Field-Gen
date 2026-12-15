@@ -2,6 +2,7 @@ import StarkFieldGen.Cert.VerifiedOp
 import StarkFieldGen.Cert.Json
 import StarkFieldGen.Cert.Sha256
 import StarkFieldGen.Cert.Inputs
+import StarkFieldGen.Field.BabyBearExtensionData
 
 /-!
 # `lake exe manifest <outdir>`
@@ -112,6 +113,22 @@ def babyBearConstants : Lean.Json := Lean.Json.mkObj [
     ("twoAdicity", Lean.toJson BabyBear.twoAdicity),
     ("twoAdicGenerators", .arr (BabyBear.twoAdicGenerators.map (Lean.Json.str ∘ hexNat)).toArray)]
 
+private def extensionJson {degree w : ℕ} (data : BabyBear.ExtensionData degree w) : Json :=
+  let coefficients (values : List ℕ) : Json := .arr (values.map (hexNat ∘ BabyBear.encode)).toArray
+  .mkObj [
+    ("degree", Lean.toJson degree),
+    ("w", hexNat (BabyBear.encode w)),
+    ("dthRoot", hexNat (BabyBear.encode data.dthRoot)),
+    ("generator", coefficients data.generator.toList),
+    ("twoAdicity", Lean.toJson (BabyBear.twoAdicity + data.highTwoAdic.length)),
+    ("highTwoAdic", .arr (data.highTwoAdic.map (fun (c, e) =>
+      coefficients ((List.range degree).map fun i => if i = e then c else 0))).toArray),
+    ("algebraId", s!"p3-power-basis-v1:X^{degree}-{w}")]
+
+def babyBearExtensions : Json :=
+  .arr #[extensionJson BabyBear.degreeFourData, extensionJson BabyBear.degreeFiveData,
+    extensionJson BabyBear.degreeEightData]
+
 end Manifest
 
 end StarkFieldGen
@@ -141,7 +158,7 @@ def main (args : List String) : IO UInt32 := do
     ("inputsDigest", ← Inputs.digest configBytes),
     ("entries", .arr (irFiles.map fun (e, bytes) => entryJson e (Sha256.hexDigest bytes)).toArray)]
   let manifest := Lean.Json.mkObj (if config.isEmpty then fields
-    else fields ++ [("babyBearConstants", babyBearConstants)])
+    else fields ++ [("babyBearConstants", babyBearConstants), ("babyBearExtensions", babyBearExtensions)])
   let outDir : System.FilePath := outDir
   IO.FS.createDirAll (outDir / "ir")
   for (e, bytes) in irFiles do
