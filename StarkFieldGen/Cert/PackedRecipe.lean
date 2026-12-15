@@ -30,7 +30,7 @@ def PackedRecipeKind.avx2Instructions : PackedRecipeKind → List String
 def PackedRecipeKind.neonInstructions : PackedRecipeKind → List String
   | .add | .sub => ["vaddq_u32", "vdupq_n_u32", "vminq_u32", "vsubq_u32"]
   | .neg => ["vbicq_u32", "vceqzq_u32", "vdupq_n_u32", "vsubq_u32"]
-  | .mul | .square => ["vcltq_s32", "vdupq_n_u32", "vhsubq_s32", "vmlsq_u32", "vmulq_s32", "vqdmulhq_s32"]
+  | .mul | .square => ["vaddq_u32", "vdupq_n_u32", "vhsubq_s32", "vminq_u32", "vmulq_s32", "vqdmulhq_s32"]
   | .halve => ["vandq_u32", "vdupq_n_u32", "vhaddq_u32", "vtstq_u32"]
   | .interleave => ["vtrn1q_u32", "vtrn1q_u64", "vtrn2q_u32", "vtrn2q_u64"]
 

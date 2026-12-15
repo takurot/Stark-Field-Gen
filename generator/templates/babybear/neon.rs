@@ -39,7 +39,7 @@ fn mul_impl(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
     let c_hi = vqdmulhq_s32(a, b);
     let qp_hi = vqdmulhq_s32(q, vreinterpretq_s32_u32(prime));
     let d = vreinterpretq_u32_s32(vhsubq_s32(c_hi, qp_hi));
-    vmlsq_u32(d, prime, vcltq_s32(c_hi, qp_hi))
+    vminq_u32(d, vaddq_u32(d, prime))
 }
 
 #[inline]
