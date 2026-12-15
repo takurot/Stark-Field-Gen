@@ -93,7 +93,7 @@ pub fn pinned_rust_tool(repo: &Path, name: &str) -> Result<std::path::PathBuf, S
 }
 
 fn rustc(repo: &Path, args: &[&str]) -> Option<String> {
-    let tool = pinned_rust_tool(repo, "rustc").unwrap_or_else(|_| "rustc".into());
+    let tool = pinned_rust_tool(repo, "rustc").ok()?;
     let output = Command::new(tool)
         .args(args)
         .current_dir(repo)
