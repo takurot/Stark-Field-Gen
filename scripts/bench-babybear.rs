@@ -1,0 +1,122 @@
+use std::{hint::black_box, time::Duration};
+
+use criterion::{BatchSize, Criterion, Throughput};
+use p3_baby_bear::BabyBear as Upstream;
+use p3_dft::{Radix2Dit, TwoAdicSubgroupDft};
+use p3_field::{Field, PackedValue, PrimeCharacteristicRing, PrimeField32, TwoAdicField};
+use verified_babybear::packing::{BabyBear as Generated, BACKEND_ID};
+
+const ELEMENTS: usize = 4096;
+const SAMPLES: usize = 40;
+
+fn inputs<F: PrimeCharacteristicRing>(seed: u32) -> Vec<F> {
+    let mut word = seed;
+    (0..ELEMENTS)
+        .map(|_| {
+            word ^= word << 13;
+            word ^= word >> 17;
+            word ^= word << 5;
+            F::from_u32(word)
+        })
+        .collect()
+}
+
+fn dot<P: PrimeCharacteristicRing>(a: &[P], b: &[P]) -> P {
+    a.iter().zip(b).fold(P::ZERO, |acc, (&a, &b)| acc + a * b)
+}
+
+fn elementwise<P: PrimeCharacteristicRing>(
+    criterion: &mut Criterion,
+    operation: &str,
+    name: &str,
+    a: &[P],
+    b: &[P],
+    f: impl Fn(P, P) -> P,
+) {
+    let mut output = vec![P::ZERO; a.len()];
+    let mut group = criterion.benchmark_group(operation);
+    group.throughput(Throughput::Elements(ELEMENTS as u64));
+    group.bench_function(name, |bencher| {
+        bencher.iter(|| {
+            for ((out, &x), &y) in output.iter_mut().zip(black_box(a)).zip(black_box(b)) {
+                *out = f(x, y);
+            }
+            black_box(&output);
+        });
+    });
+}
+
+fn compare<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
+    let left = inputs::<F>(17);
+    let right = inputs::<F>(23);
+    let a = F::Packing::pack_slice(&left);
+    let b = F::Packing::pack_slice(&right);
+    elementwise(criterion, "add", name, a, b, |x, y| x + y);
+    elementwise(criterion, "mul", name, a, b, |x, y| x * y);
+    elementwise(criterion, "square", name, a, b, |x, _| x.square());
+
+    let mut group = criterion.benchmark_group("dot");
+    group.throughput(Throughput::Elements(ELEMENTS as u64));
+    group.bench_function(name, |bencher| {
+        bencher.iter(|| {
+            dot(black_box(a), black_box(b))
+                .as_slice()
+                .iter()
+                .copied()
+                .sum::<F>()
+        });
+    });
+    group.finish();
+
+    let dft = Radix2Dit::<F>::default();
+    let mut group = criterion.benchmark_group("ntt");
+    group.throughput(Throughput::Elements(ELEMENTS as u64));
+    group.bench_function(name, |bencher| {
+        bencher.iter_batched(
+            || left.clone(),
+            |values| dft.dft(values),
+            BatchSize::LargeInput,
+        );
+    });
+}
+
+fn main() {
+    let generated_width = <Generated as Field>::Packing::WIDTH;
+    let upstream_width = <Upstream as Field>::Packing::WIDTH;
+    let expected = std::env::var("SFG_BENCH_BACKEND").expect("set expected backend");
+    let upstream_backend = if upstream_width == 1 {
+        "fallback"
+    } else if cfg!(target_arch = "aarch64") && upstream_width == 4 {
+        "neon"
+    } else if cfg!(target_arch = "x86_64") && upstream_width == 8 {
+        "avx2"
+    } else {
+        panic!("unsupported upstream packing width {upstream_width}");
+    };
+    assert_eq!(BACKEND_ID, expected);
+    assert_eq!(upstream_backend, expected);
+    assert_eq!(generated_width, upstream_width);
+    assert_eq!(
+        Radix2Dit::<Generated>::default()
+            .dft(inputs(17))
+            .iter()
+            .map(PrimeField32::as_canonical_u32)
+            .collect::<Vec<_>>(),
+        Radix2Dit::<Upstream>::default()
+            .dft(inputs(17))
+            .iter()
+            .map(PrimeField32::as_canonical_u32)
+            .collect::<Vec<_>>()
+    );
+    println!("SFG_BENCH_METADATA generated={BACKEND_ID}/{generated_width} upstream={upstream_backend}/{upstream_width} elements={ELEMENTS} samples={SAMPLES}");
+
+    let mut criterion = Criterion::default()
+        .sample_size(SAMPLES)
+        .warm_up_time(Duration::from_secs(1))
+        .measurement_time(Duration::from_secs(3))
+        .without_plots()
+        .configure_from_args();
+    compare::<Generated>(&mut criterion, "generated");
+    compare::<Upstream>(&mut criterion, "upstream");
+    criterion.final_summary();
+}
