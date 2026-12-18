@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 2 || ${RUSTFLAGS:-} != *'-C target-cpu='* ]]; then
+    echo 'Usage: RUSTFLAGS="-C target-cpu=..." SFG_BENCH_BACKEND=... scripts/bench-babybear.sh GENERATED_CRATE OUTPUT_DIR' >&2
+    exit 2
+fi
+: "${SFG_BENCH_BACKEND:?set the expected backend}"
+
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+mkdir -p "$2"
+out=$(cd -- "$2" && pwd)
+cpu=$(if [[ $(uname -s) == Darwin ]]; then
+    sysctl -n machdep.cpu.brand_string
+else
+    LC_ALL=C lscpu | awk -F ': *' '/^Model name:/ { print $2 }'
+fi)
+test -n "$cpu"
+printf '%s\n' "$cpu" "$(rustc --version)" "$RUSTFLAGS" > "$out/environment.txt"
+export CARGO_TARGET_DIR="$out/target"
+export CRITERION_HOME="$CARGO_TARGET_DIR/criterion"
+cargo bench --locked --jobs 1 --features plonky3 --manifest-path "$1/Cargo.toml" \
+    --bench babybear | tee "$out/criterion.log"
+python3 "$script_dir/report-babybear-bench.py" "$out" | tee "$out/result.md"

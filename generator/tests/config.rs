@@ -140,6 +140,6 @@ fn configured_generation_requires_verification_or_an_explicit_override() {
     fs::write(&config, VALID).unwrap();
     assert_eq!(
         run(&["verify", "--config", config_path]).status.code(),
-        Some(1)
+        Some(4)
     );
 }

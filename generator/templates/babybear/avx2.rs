@@ -3,33 +3,39 @@ use core::arch::x86_64::*;
 use super::PackedAvx2 as Packed;
 use crate::MODULUS;
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn splat(value: u32) -> __m256i {
     // SAFETY: A lane array and __m256i both contain exactly 256 initialized bits.
     unsafe { core::mem::transmute([value; 8]) }
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn add_impl(a: __m256i, b: __m256i) -> __m256i {
     let sum = _mm256_add_epi32(a, b);
     _mm256_min_epu32(sum, _mm256_sub_epi32(sum, splat(MODULUS)))
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn canonicalize(t: __m256i) -> __m256i {
     _mm256_min_epu32(t, _mm256_add_epi32(t, splat(MODULUS)))
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn sub_impl(a: __m256i, b: __m256i) -> __m256i {
     canonicalize(_mm256_sub_epi32(a, b))
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn neg_impl(a: __m256i) -> __m256i {
     _mm256_sign_epi32(_mm256_sub_epi32(splat(MODULUS), a), a)
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn halve_impl(a: __m256i) -> __m256i {
     let parity = _mm256_and_si256(a, splat(1));
@@ -37,6 +43,7 @@ fn halve_impl(a: __m256i) -> __m256i {
     _mm256_add_epi32(_mm256_srli_epi32::<1>(a), correction)
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn even_product(a: __m256i, b: __m256i) -> __m256i {
     let product = _mm256_mul_epu32(a, b);
@@ -45,11 +52,13 @@ fn even_product(a: __m256i, b: __m256i) -> __m256i {
     _mm256_sub_epi32(product, qp)
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn duplicate_high_words(a: __m256i) -> __m256i {
     _mm256_castps_si256(_mm256_movehdup_ps(_mm256_castsi256_ps(a)))
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn mul_impl(a: __m256i, b: __m256i) -> __m256i {
     let even = duplicate_high_words(even_product(a, b));
@@ -57,6 +66,7 @@ fn mul_impl(a: __m256i, b: __m256i) -> __m256i {
     canonicalize(_mm256_blend_epi32::<0xaa>(even, odd))
 }
 
+#[inline]
 #[target_feature(enable = "avx2")]
 fn interleave_impl(a: __m256i, b: __m256i, block: usize) -> (__m256i, __m256i) {
     match block {

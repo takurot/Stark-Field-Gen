@@ -784,6 +784,7 @@ version = "0.0.0"
 dependencies = [
  "bincode",
  "bytemuck",
+ "criterion",
  "num-bigint",
  "p3-baby-bear",
  "p3-dft",
