@@ -106,8 +106,10 @@ partial def mismatches (env : Environment) (c : Name) :
   for d in refs info do
     mismatches env d
 
+/-- Read the kernel form of a list literal. Lean shares long literal tails with local lets. -/
 partial def listElems (e : Expr) : Option (List Expr) :=
-  if e.isAppOfArity ``List.nil 1 then some []
+  if let .letE _ _ value body _ := e then listElems (body.instantiate1 value)
+  else if e.isAppOfArity ``List.nil 1 then some []
   else if e.isAppOfArity ``List.cons 3 then (e.appFn!.appArg! :: ·) <$> listElems e.appArg!
   else none
 
