@@ -30,7 +30,7 @@ Target backends are `x86_64` (AVX2, AVX-512), `aarch64` (NEON), and a portable s
 ## BabyBear fallback
 
 Use the proof checkout and its pinned Lean and Rust toolchains. The sample configuration
-generates scalar Montgomery multiplication and the BabyBear constants.
+generates certified scalar BabyBear arithmetic, conversions, and constants.
 
 ```sh
 cargo run --locked -- verify --config examples/babybear-fallback.toml
@@ -44,8 +44,25 @@ invalid record triggers verification. It accepts `--allow-unverified` to emit th
 with an explicit warning if verification fails. Use `validate-config --config <path>`
 to check settings without invoking Lean.
 
-Build the generated fallback with default features on `riscv32im-unknown-none-elf`.
-The optional `plonky3` feature needs atomics through `tracing-core`.
+The generated crate is `no_std` with an MSRV of Rust 1.99. For the RISC-V guest
+build, leave the optional `plonky3` feature disabled. That feature requires
+`alloc` and needs atomics through `tracing-core`.
+
+```sh
+rustup target add --toolchain 1.99.0 riscv32im-unknown-none-elf
+rustup run 1.99.0 cargo build --locked --lib --no-default-features --target riscv32im-unknown-none-elf \
+  --manifest-path target/babybear-fallback/Cargo.toml
+```
+
+The generated fallback uses `packing::BabyBear` as its width-one `Packing`
+type. The AVX2 and NEON register conversion methods are available only when
+their corresponding `target_feature` and architecture are enabled.
+
+For native packing, request `avx2` or `neon` alongside `fallback` and pass
+`--conformance-dir <dir>` with `avx2.json` or `neon.json` from this revision's
+successful native CI jobs. The generated alias selects a native packed type when
+the build target and all required CPU features match the record. The generated crate includes SIMD arithmetic and interleave for the admitted
+native backends.
 
 ## Roadmap
 

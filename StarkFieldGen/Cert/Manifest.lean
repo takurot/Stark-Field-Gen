@@ -23,9 +23,20 @@ def Rep.name : Rep → String
 
 def Backend.name : Backend → String
   | .scalar => "scalar"
+  | .avx2 => "avx2"
+  | .neon => "neon"
 
 def OpKind.name : OpKind → String
+  | .add => "add"
+  | .sub => "sub"
+  | .neg => "neg"
+  | .double => "double"
   | .mul => "mul"
+  | .square => "square"
+  | .halve => "halve"
+  | .asCanonicalU32 => "as_canonical_u32"
+  | .scalarRecipe kind => kind.name
+  | .packedRecipe kind => kind.name
 
 /-- The manifest entry's constants, read from the validated parameters. -/
 def RepParams.consts {p : ℕ} : (rep : Rep) → RepParams rep p → List (String × Nat)
@@ -49,6 +60,28 @@ def irPath (e : CertEntry) : String := s!"ir/{e.declName}.json"
 
 def constJson : String × Nat → Json
   | (name, value) => .mkObj [("name", name), ("value", hexNat value)]
+
+private def packedJson (backend : String) (code : PackedRecipe) (instructions : List String) : String :=
+  (Json.mkObj [
+    ("format", "sfg-packed-recipe"),
+    ("version", Lean.toJson (1 : Nat)),
+    ("backend", backend),
+    ("kind", code.kind.name),
+    ("modulus", hexNat code.p),
+    ("mu", hexNat code.mu),
+    ("instructions", Lean.toJson instructions)]).compress
+
+private def codeJson : CertifiedCode → String
+  | .straightLine prog => prog.canonicalJson
+  | .scalarRecipe code =>
+    (Json.mkObj [
+      ("format", "sfg-scalar-recipe"),
+      ("version", Lean.toJson (1 : Nat)),
+      ("kind", code.kind.name),
+      ("modulus", hexNat code.p),
+      ("mu", hexNat code.mu)]).compress
+  | .avx2Recipe code => packedJson "avx2" code code.kind.avx2Instructions
+  | .neonRecipe code => packedJson "neon" code code.kind.neonInstructions
 
 def entryJson (e : CertEntry) (irDigest : String) : Json :=
   .mkObj [
@@ -92,11 +125,12 @@ def main (args : List String) : IO UInt32 := do
   let configBytes ← match config.head? with
     | none => pure ByteArray.empty
     | some path => IO.FS.readBinFile path
-  if let some e := duplicateKey? allCerts then
+  let certs := if config.isEmpty then phaseZeroCerts else allCerts
+  if let some e := duplicateKey? certs then
     IO.eprintln s!"allCerts has two certificates for \
       {e.op.name}/{e.rep.name}/{e.backend.name} mod {IR.hexNat e.p}"
     return 1
-  let irFiles := allCerts.map fun e => (e, e.cert.prog.canonicalJson.toUTF8)
+  let irFiles := certs.map fun e => (e, (codeJson e.cert.prog).toUTF8)
   let fields : List (String × Lean.Json) := [
     ("format", formatName),
     ("version", if config.isEmpty then formatVersion else 2),

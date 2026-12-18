@@ -30,11 +30,10 @@ impl BabyBear {
 #[cfg(feature = "plonky3")]
 impl Packable for BabyBear {}
 
-/// The fallback backend uses one scalar per packed value.
-pub type Packing = BabyBear;
+include!("packing_backend.rs");
 
 #[cfg(feature = "plonky3")]
-const _: () = assert!(<Packing as PackedValue>::WIDTH == 1);
+const _: () = assert!(<Packing as PackedValue>::WIDTH == PACKING_WIDTH);
 
 macro_rules! packed_value {
     ($name:ident, $lanes:literal) => {
@@ -167,8 +166,12 @@ mod tests {
     }
 
     #[test]
-    fn fallback_width_and_montgomery_range() {
-        assert_eq!(Packing::WIDTH, 1);
+    fn selected_width_and_montgomery_range() {
+        assert_eq!(Packing::WIDTH, super::PACKING_WIDTH);
+        assert_eq!(BabyBear::WIDTH, 1);
+        if let Some(expected) = option_env!("SFG_EXPECT_PACKING_WIDTH") {
+            assert_eq!(Packing::WIDTH, expected.parse::<usize>().unwrap());
+        }
         assert!(BabyBear::from_montgomery(MODULUS - 1).is_some());
         assert!(BabyBear::from_montgomery(MODULUS).is_none());
     }

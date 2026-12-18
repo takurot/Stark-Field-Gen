@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   lean:
+    needs: simd-conformance
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -34,6 +35,13 @@ jobs:
         run: |
           mkdir -p target
           cargo run --locked -- verify --config examples/babybear-fallback.toml > target/verified-manifest.json
+          jq -e '[.entries[] | select(.backend == "scalar").op] | sort == ["add", "as_canonical_u32", "as_canonical_u64", "double", "exp_u64", "from_checked", "from_int", "from_unchecked", "halve", "mul", "neg", "square", "sub", "try_inverse"]' \
+            target/verified-manifest.json
+          for backend in avx2 neon; do
+            jq -e --arg backend "$backend" \
+              '[.entries[] | select(.backend == $backend).op] | sort == ["add", "halve", "interleave", "mul", "neg", "square", "sub"]' \
+              target/verified-manifest.json
+          done
           scratch=$(mktemp -d)
           mkdir "$scratch/bin" "$scratch/foreign-home"
           chmod 700 "$scratch/foreign-home"
@@ -57,7 +65,71 @@ jobs:
             --config examples/babybear-fallback.toml --out target/foreign-cache || code=$?
           test "$code" -eq 1
           test ! -e target/foreign-cache
-          cargo test --locked --all-features --manifest-path target/configured-babybear/Cargo.toml
+          rustup run 1.99.0 cargo test --locked --all-features --manifest-path target/configured-babybear/Cargo.toml
+      - name: Generated BabyBear AVX2 register conversions
+        env:
+          RUSTFLAGS: -C target-feature=+avx2
+        run: |
+          set -o pipefail
+          grep -qw avx2 /proc/cpuinfo
+          rustup run 1.99.0 cargo test --locked --features plonky3 --manifest-path target/configured-babybear/Cargo.toml \
+            --lib -- packing::tests::avx2_register_conversion_preserves_lanes_and_checks_range --exact \
+            | tee target/avx2-packing-tests.log
+          grep -F 'test packing::tests::avx2_register_conversion_preserves_lanes_and_checks_range ... ok' \
+            target/avx2-packing-tests.log
+      - name: Generated BabyBear no_std guest build
+        run: |
+          rustup target add --toolchain 1.99.0 riscv32im-unknown-none-elf
+          rustup run 1.99.0 cargo build --locked --lib --no-default-features --target riscv32im-unknown-none-elf \
+            --manifest-path target/configured-babybear/Cargo.toml
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: conformance-*
+          path: target/conformance
+          merge-multiple: true
+      - name: Select packing using current native conformance
+        run: |
+          set -o pipefail
+          sed 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+            examples/babybear-fallback.toml > target/babybear-native.toml
+          cargo run --locked -- generate --config target/babybear-native.toml \
+            --conformance-dir target/conformance --out target/native-babybear
+          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-babybear/PROVENANCE.json
+          export SFG_EXPECT_PACKING_WIDTH=1 RUSTFLAGS='-C target-feature=+avx,-avx2'
+          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib
+          export SFG_EXPECT_PACKING_WIDTH=8 RUSTFLAGS='-C target-feature=+avx2'
+          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib | tee target/native-avx2.log
+          grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-avx2.log
+          grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/native-avx2.log
+      - uses: actions/upload-artifact@v7
+        with:
+          name: generated-native-babybear
+          path: |
+            target/native-babybear/build.rs
+            target/native-babybear/Cargo.*
+            target/native-babybear/src/
+          if-no-files-found: error
+
+  generated-neon:
+    needs: lean
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-babybear
+          path: target/native-babybear
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Generated BabyBear NEON arithmetic and interleave
+        env:
+          SFG_EXPECT_PACKING_WIDTH: 4
+          RUSTFLAGS: -C target-feature=+neon
+        run: |
+          set -o pipefail
+          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib | tee target/native-neon.log
+          grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-neon.log
+          grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/native-neon.log
 
   simd-conformance:
     strategy:
@@ -75,11 +147,11 @@ jobs:
           auto-config: false
           use-mathlib-cache: true
       - run: rustup show active-toolchain || rustup toolchain install
-      - run: scripts/check-simd.sh ${{ matrix.backend }} target/conformance.json
+      - run: scripts/check-simd.sh ${{ matrix.backend }} target/${{ matrix.backend }}.json
       - uses: actions/upload-artifact@v7
         with:
           name: conformance-${{ matrix.backend }}
-          path: target/conformance.json
+          path: target/${{ matrix.backend }}.json
           if-no-files-found: error
 
   rust:

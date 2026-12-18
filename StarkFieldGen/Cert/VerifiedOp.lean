@@ -1,6 +1,7 @@
 import Lean.Elab.Term
 import StarkFieldGen.Cert.Spec
-import StarkFieldGen.Ops.MontyMul
+import StarkFieldGen.Ops.MontyConvert
+import StarkFieldGen.Ops.MontyScalar
 
 /-!
 # Typed certificates and the certificate registry
@@ -22,7 +23,7 @@ open IR Monty
 structure VerifiedOp (p : ℕ) (rep : Rep) (backend : Backend) (op : OpKind) where
   /-- The manifest records these as the entry's constants. -/
   params : RepParams rep p
-  prog : Program
+  prog : CertifiedCode
   spec : Required p rep backend op prog
 
 /-- A certificate with its indices packed, and the name of the constant that defines it. -/
@@ -57,8 +58,96 @@ def mulCert : VerifiedOp p .monty .scalar .mul where
     cases hc'
     exact ⟨c, hc, hV, hI⟩⟩
 
+def addCert : VerifiedOp p .monty .scalar .add where
+  params := ⟨mu, params⟩
+  prog := addProg p
+  spec := ⟨by decide, by decide, fun _ _ ha hb => addProg_correct params ha hb⟩
+
+def subCert : VerifiedOp p .monty .scalar .sub where
+  params := ⟨mu, params⟩
+  prog := subProg p
+  spec := ⟨by decide, by decide, fun _ _ ha hb => subProg_correct params ha hb⟩
+
+def negCert : VerifiedOp p .monty .scalar .neg where
+  params := ⟨mu, params⟩
+  prog := negProg p
+  spec := ⟨by decide, by decide, fun _ ha => negProg_correct params ha⟩
+
+def doubleCert : VerifiedOp p .monty .scalar .double where
+  params := ⟨mu, params⟩
+  prog := doubleProg p
+  spec := ⟨by decide, by decide, fun _ ha => doubleProg_correct params ha⟩
+
+def squareCert : VerifiedOp p .monty .scalar .square where
+  params := ⟨mu, params⟩
+  prog := squareProg p mu
+  spec := ⟨by decide, by decide, fun _ ha => squareProg_correct params ha⟩
+
+def halveCert : VerifiedOp p .monty .scalar .halve where
+  params := ⟨mu, params⟩
+  prog := halveProg p
+  spec := ⟨by decide, by decide, fun _ ha => halveProg_div params ha⟩
+
+def canonicalCert : VerifiedOp p .monty .scalar .asCanonicalU32 where
+  params := ⟨mu, params⟩
+  prog := canonicalProg p mu
+  spec := ⟨by decide, by decide, fun _ ha => canonicalProg_correct params ha⟩
+
+private def scalarRecipeCert (kind : ScalarRecipeKind) :
+    VerifiedOp p .monty .scalar (.scalarRecipe kind) where
+  params := ⟨mu, params⟩
+  prog := .scalarRecipe ⟨kind, p, mu⟩
+  spec := scalarRecipe_correct params kind
+
+def canonical64Cert := scalarRecipeCert .asCanonicalU64
+def expCert := scalarRecipeCert .expU64
+def inverseCert := scalarRecipeCert .tryInverse
+def fromIntCert := scalarRecipeCert .fromInt
+def fromCheckedCert := scalarRecipeCert .fromChecked
+def fromUncheckedCert := scalarRecipeCert .fromUnchecked
+
+private def avx2Cert (kind : PackedRecipeKind) : VerifiedOp p .monty .avx2 (.packedRecipe kind) where
+  params := ⟨mu, params⟩
+  prog := .avx2Recipe ⟨kind, p, mu⟩
+  spec := avx2Recipe_correct params kind
+
+private def neonCert (kind : PackedRecipeKind) : VerifiedOp p .monty .neon (.packedRecipe kind) where
+  params := ⟨mu, params⟩
+  prog := .neonRecipe ⟨kind, p, mu⟩
+  spec := neonRecipe_correct params kind
+
+def avx2AddCert := avx2Cert .add
+def avx2SubCert := avx2Cert .sub
+def avx2NegCert := avx2Cert .neg
+def avx2MulCert := avx2Cert .mul
+def avx2SquareCert := avx2Cert .square
+def avx2HalveCert := avx2Cert .halve
+def avx2InterleaveCert := avx2Cert .interleave
+
+def neonAddCert := neonCert .add
+def neonSubCert := neonCert .sub
+def neonNegCert := neonCert .neg
+def neonMulCert := neonCert .mul
+def neonSquareCert := neonCert .square
+def neonHalveCert := neonCert .halve
+def neonInterleaveCert := neonCert .interleave
+
 end BabyBear
 
-def allCerts : List CertEntry := [cert% BabyBear.mulCert]
+def phaseZeroCerts : List CertEntry := [cert% BabyBear.mulCert]
+
+def allCerts : List CertEntry := [
+  cert% BabyBear.addCert, cert% BabyBear.subCert, cert% BabyBear.negCert, cert% BabyBear.doubleCert,
+  cert% BabyBear.mulCert, cert% BabyBear.squareCert, cert% BabyBear.halveCert,
+  cert% BabyBear.canonicalCert, cert% BabyBear.canonical64Cert,
+  cert% BabyBear.expCert, cert% BabyBear.inverseCert, cert% BabyBear.fromIntCert,
+  cert% BabyBear.fromCheckedCert, cert% BabyBear.fromUncheckedCert,
+  cert% BabyBear.avx2AddCert, cert% BabyBear.avx2SubCert,
+  cert% BabyBear.avx2NegCert, cert% BabyBear.avx2MulCert,
+  cert% BabyBear.avx2SquareCert, cert% BabyBear.avx2HalveCert,
+  cert% BabyBear.avx2InterleaveCert, cert% BabyBear.neonAddCert,
+  cert% BabyBear.neonSubCert, cert% BabyBear.neonNegCert,
+  cert% BabyBear.neonMulCert, cert% BabyBear.neonSquareCert,
+  cert% BabyBear.neonHalveCert, cert% BabyBear.neonInterleaveCert]
 
 end StarkFieldGen
