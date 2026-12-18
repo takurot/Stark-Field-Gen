@@ -31,27 +31,27 @@ private def binary (f : ℕ → ℕ → ℕ) (spec : ZMod p → ZMod p → ZMod 
   ∀ a b, a ∈ V → b ∈ V → f a b ∈ V ∧ interp (f a b) = spec (interp a) (interp b)
 
 def ScalarKind.Correct : ScalarKind → Prop
-  | .add => binary add (· + ·) ∧ ∀ a b, a ∈ V → b ∈ V → a + b < 2 ^ 32
-  | .sub => binary sub (· - ·) ∧ ∀ a, a ∈ V → a + p < 2 ^ 32
-  | .neg => unary neg (- ·)
-  | .double => unary double (fun a => a + a)
-  | .mul => binary mul (· * ·) ∧ ∀ a b, a ∈ V → b ∈ V →
+  | .add => binary Mersenne31.add (· + ·) ∧ ∀ a b, a ∈ V → b ∈ V → a + b < 2 ^ 32
+  | .sub => binary Mersenne31.sub (· - ·) ∧ ∀ a, a ∈ V → a + p < 2 ^ 32
+  | .neg => unary Mersenne31.neg (- ·)
+  | .double => unary Mersenne31.double (fun a => a + a)
+  | .mul => binary Mersenne31.mul (· * ·) ∧ ∀ a b, a ∈ V → b ∈ V →
       a * b < 2 ^ 64 ∧ (a * b) % radix + (a * b) / radix ≤ 2 * p
-  | .square => unary square (· ^ (2 : ℕ))
-  | .halve => unary halve (· * (2 : ZMod p)⁻¹)
+  | .square => unary Mersenne31.square (· ^ (2 : ℕ))
+  | .halve => unary Mersenne31.halve (· * (2 : ZMod p)⁻¹)
   | .asCanonicalU32 | .asCanonicalU64 =>
     ∀ a, a ∈ V → canonical a < p ∧ canonical a = (interp a).val
   | .expU64 => ∀ a, a ∈ V → ∀ e : UInt64,
-    expU64 a e ∈ V ∧ interp (expU64 a e) = interp a ^ e.toNat
+    Mersenne31.expU64 a e ∈ V ∧ interp (Mersenne31.expU64 a e) = interp a ^ e.toNat
   | .tryInverse => ∀ a, a ∈ V →
-    (tryInverse a = none ↔ interp a = 0) ∧
-      ∀ c, tryInverse a = some c → c ∈ V ∧ interp c = (interp a)⁻¹
-  | .fromInt => ∀ n : ℤ, fromInt n ∈ V ∧ interp (fromInt n) = (n : ZMod p)
+    (Mersenne31.tryInverse a = none ↔ interp a = 0) ∧
+      ∀ c, Mersenne31.tryInverse a = some c → c ∈ V ∧ interp c = (interp a)⁻¹
+  | .fromInt => ∀ n : ℤ, Mersenne31.fromInt n ∈ V ∧ interp (Mersenne31.fromInt n) = (n : ZMod p)
   | .fromChecked => ∀ signed width n,
-    ((∃ c, fromChecked signed width n = some c) ↔ Monty.checkedRange p signed width n = true) ∧
-      ∀ c, fromChecked signed width n = some c → c ∈ V ∧ interp c = (n : ZMod p)
+    ((∃ c, Mersenne31.fromChecked signed width n = some c) ↔ Monty.checkedRange p signed width n = true) ∧
+      ∀ c, Mersenne31.fromChecked signed width n = some c → c ∈ V ∧ interp c = (n : ZMod p)
   | .fromUnchecked => ∀ signed width n (h : uncheckedRange signed width n),
-    fromUnchecked h ∈ V ∧ interp (fromUnchecked h) = (n : ZMod p)
+    Mersenne31.fromUnchecked h ∈ V ∧ interp (Mersenne31.fromUnchecked h) = (n : ZMod p)
 
 theorem ScalarKind.correct : ∀ kind : ScalarKind, kind.Correct
   | .add => ⟨fun _ _ => add_correct, fun _ _ => add_fits_u32⟩
