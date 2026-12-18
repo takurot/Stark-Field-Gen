@@ -91,7 +91,9 @@ jobs:
       - name: Select packing using current native conformance
         run: |
           set -o pipefail
-          sed 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+            -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
+            -e 's/^bytemuck = false/bytemuck = true/' -e 's/^rand = false/rand = true/' \
             examples/babybear-fallback.toml > target/babybear-native.toml
           cargo run --locked -- generate --config target/babybear-native.toml \
             --conformance-dir target/conformance --out target/native-babybear
@@ -102,6 +104,35 @@ jobs:
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib | tee target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/native-avx2.log
+      - name: Compile a consumer pinned to p3-field 0.8.0
+        env:
+          RUSTFLAGS: -C target-feature=+avx2
+        run: |
+          mkdir -p target/p3-consumer/src
+          cat > target/p3-consumer/Cargo.toml <<'EOF'
+          [package]
+          name = "p3-consumer"
+          version = "0.0.0"
+          edition = "2021"
+
+          [dependencies]
+          verified-babybear = { path = "../native-babybear" }
+          p3-field = "=0.8.0"
+
+          [workspace]
+          EOF
+          cat > target/p3-consumer/src/lib.rs <<'EOF'
+          use p3_field::{PackedFieldPow2, PrimeField32, TwoAdicField};
+          use verified_babybear::packing::BabyBear;
+
+          fn require_field<F: PrimeField32 + TwoAdicField>()
+          where F::Packing: PackedFieldPow2 {}
+
+          pub fn verify_adapter() {
+              require_field::<BabyBear>();
+          }
+          EOF
+          cargo check --manifest-path target/p3-consumer/Cargo.toml
       - uses: actions/upload-artifact@v7
         with:
           name: generated-native-babybear

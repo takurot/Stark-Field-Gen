@@ -12,7 +12,8 @@ use stark_field_gen::manifest::{
     bundled_babybear_mul, collate, hex_digest, Collated, CollatedCode, P0_REQUIRED,
 };
 use stark_field_gen::print::{
-    print_babybear_constants, print_crate, print_package, print_packing, CONSTANT_TESTS,
+    configure_features, print_babybear_constants, print_crate, print_package, print_packing,
+    CONSTANT_TESTS,
 };
 
 use verify::Error;
@@ -277,6 +278,13 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
     }
     if manifest.is_some() {
         readme.push_str("\nThe optional `plonky3` feature exposes the packed value trait and requires `alloc`.\n");
+    }
+    if manifest.is_some() {
+        let (_, cargo) = files
+            .iter_mut()
+            .find(|(path, _)| *path == "Cargo.toml")
+            .expect("printed crate has Cargo.toml");
+        configure_features(cargo, &config.integrations);
     }
     files.push(("README.md", readme));
     let file_hashes = files

@@ -1,5 +1,14 @@
 use crate::MODULUS;
 
+#[path = "babybear_traits.rs"]
+mod babybear_traits;
+#[cfg(feature = "plonky3")]
+#[path = "plonky3.rs"]
+mod plonky3;
+#[cfg(all(test, feature = "plonky3"))]
+#[path = "plonky3_tests.rs"]
+mod plonky3_tests;
+
 #[cfg(feature = "plonky3")]
 extern crate p3_field;
 #[cfg(feature = "plonky3")]

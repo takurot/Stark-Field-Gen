@@ -6,6 +6,7 @@
 use std::fmt::Write;
 
 use crate::backend::{self, ApprovedBackend};
+use crate::config::Integrations;
 use crate::ir::{Hex, Op, Operand, Ty};
 use crate::manifest::{BabyBearConstants, Collated, CollatedCode, ScalarRecipeKind};
 
@@ -314,6 +315,25 @@ fn locked_field<'a>(line: &'a str, field: &str) -> Option<&'a str> {
         .strip_suffix('"')
 }
 
+pub fn configure_features(toml: &mut String, integrations: &Integrations) {
+    let defaults = [
+        (integrations.plonky3_compat, "plonky3"),
+        (integrations.serde, "serde"),
+        (integrations.bytemuck, "bytemuck"),
+        (integrations.rand, "rand"),
+    ]
+    .iter()
+    .filter(|(enabled, _)| *enabled)
+    .map(|(_, feature)| format!("{feature:?}"))
+    .collect::<Vec<_>>();
+    if !defaults.is_empty() {
+        *toml = toml.replace(
+            "[features]\n",
+            &format!("[features]\ndefault = [{}]\n", defaults.join(", ")),
+        );
+    }
+}
+
 pub fn print_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
@@ -325,12 +345,28 @@ pub fn print_packing(
             include_str!("../templates/babybear/packing.rs").into(),
         ),
         ("src/packing_backend.rs", selection),
+        (
+            "src/babybear_traits.rs",
+            include_str!("../templates/babybear/babybear_traits.rs").into(),
+        ),
+        (
+            "src/plonky3.rs",
+            include_str!("../templates/babybear/plonky3.rs").into(),
+        ),
+        (
+            "src/plonky3_tests.rs",
+            include_str!("../templates/babybear/plonky3_tests.rs").into(),
+        ),
     ];
     if let Some(build) = build {
         files.push(("build.rs", build));
     }
     if !backends.is_empty() {
         files.push(("src/packed_ops.rs", backend::PACKED_OPS.into()));
+        files.push((
+            "src/plonky3_packed.rs",
+            include_str!("../templates/babybear/plonky3_packed.rs").into(),
+        ));
     }
     for packed in backends {
         let backend = packed.backend();

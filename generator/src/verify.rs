@@ -61,7 +61,7 @@ pub fn require_babybear(config: &Config) -> Result<(), Error> {
         ));
     }
     let i = &config.integrations;
-    if i.plonky3_compat || i.serde || i.bytemuck || i.rand || i.generate_benches {
+    if i.generate_benches {
         return Err(Error::verification(
             "the generated crate does not provide the requested integrations",
         ));
