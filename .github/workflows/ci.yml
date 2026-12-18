@@ -160,7 +160,7 @@ jobs:
         run: |
           set -o pipefail
           sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
-            -e 's/^plonky3_compat = false/plonky3_compat = true/' \
+            -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
             examples/koalabear-fallback.toml > target/koalabear-native.toml
           cargo run --locked -- generate --config target/koalabear-native.toml \
             --conformance-dir target/conformance --out target/native-koalabear
