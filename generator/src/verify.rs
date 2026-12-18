@@ -56,15 +56,9 @@ pub struct Verified {
 }
 
 pub fn require_supported_field(config: &Config) -> Result<(), Error> {
-    if config.field.modulus == MERSENNE31_MODULUS
-        && (config.integrations.plonky3_compat
-            || config.integrations.serde
-            || config.integrations.bytemuck
-            || config.integrations.rand
-            || config.integrations.generate_benches)
-    {
+    if config.field.modulus == MERSENNE31_MODULUS && config.integrations.generate_benches {
         return Err(Error::verification(
-            "Mersenne31 integrations require the field adapter",
+            "generate_benches is unavailable for Mersenne31",
         ));
     }
     if ![BABYBEAR_MUL.modulus, KOALABEAR_MODULUS, MERSENNE31_MODULUS]
@@ -225,7 +219,11 @@ fn read_verified(
             Error::verification("verified manifest is missing Mersenne31 constants")
         })?;
         constants.check().map_err(Error::verification)?;
-        (FieldConstants::Mersenne31(constants), Vec::new())
+        let extensions = collated.manifest.mersenne31_extensions.ok_or_else(|| {
+            Error::verification("verified manifest is missing Mersenne31 extensions")
+        })?;
+        BinomialExtension::check_all(&extensions, modulus).map_err(Error::verification)?;
+        (FieldConstants::Mersenne31(constants), extensions)
     } else {
         let (constants, extensions) = if modulus == KOALABEAR_MODULUS {
             (

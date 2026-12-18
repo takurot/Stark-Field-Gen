@@ -36,6 +36,7 @@ pub struct Manifest {
     pub koala_bear_constants: Option<MontgomeryConstants>,
     pub koala_bear_extensions: Option<Vec<BinomialExtension>>,
     pub mersenne31_constants: Option<Mersenne31Constants>,
+    pub mersenne31_extensions: Option<Vec<BinomialExtension>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -110,6 +111,7 @@ impl BinomialExtension {
     pub fn check_all(extensions: &[Self], modulus: u64) -> Result<(), &'static str> {
         let expected: &[(usize, u64, usize)] = match modulus {
             KOALABEAR_MODULUS => &[(4, 3, 26), (8, 3, 27)],
+            MERSENNE31_MODULUS => &[(3, 5, 1)],
             _ => &[(4, 11, 29), (5, 2, 27), (8, 11, 30)],
         };
         let base_adicity = (modulus - 1).trailing_zeros() as usize;
@@ -117,7 +119,11 @@ impl BinomialExtension {
             return Err("verified manifest must contain all requested extensions");
         }
         for (extension, &(degree, w, adicity)) in extensions.iter().zip(expected) {
-            let encoded_w = (w << 32) % modulus;
+            let encoded_w = if modulus == MERSENNE31_MODULUS {
+                w
+            } else {
+                (w << 32) % modulus
+            };
             if extension.degree != degree
                 || extension.w.0 != encoded_w
                 || extension.two_adicity != adicity
@@ -278,6 +284,7 @@ const MANIFEST_OBJECTS: &[&[&str]] = &[
     &["koalaBearConstants"],
     &["koalaBearExtensions", "*"],
     &["mersenne31Constants"],
+    &["mersenne31Extensions", "*"],
 ];
 const IR_OBJECTS: &[&[&str]] = &[
     &[],

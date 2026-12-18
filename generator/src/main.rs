@@ -294,14 +294,8 @@ fn write_configured(
         .iter_mut()
         .find(|(path, _)| *path == "src/lib.rs")
         .expect("printed crate has a library");
-    if let Some(FieldConstants::Montgomery(constants)) = constants {
-        *lib = lib.replace(
-            "#![forbid(unsafe_code)]",
-            "#![deny(unsafe_op_in_unsafe_fn)]",
-        );
-        if config.package.edition == "2015" {
-            lib.push_str(
-                r#"
+    if config.package.edition == "2015" && constants.is_some() {
+        let externs = r#"
 #[cfg(feature = "plonky3")]
 extern crate num_bigint;
 #[cfg(feature = "plonky3")]
@@ -316,9 +310,18 @@ extern crate p3_baby_bear;
 extern crate p3_field_testing;
 #[cfg(all(test, feature = "plonky3"))]
 extern crate serde_json;
-"#,
-            );
+"#;
+        if config.field.modulus == MERSENNE31_MODULUS {
+            lib.push_str(&externs.replace("p3_baby_bear", "p3_mersenne_31"));
+        } else {
+            lib.push_str(externs);
         }
+    }
+    if let Some(FieldConstants::Montgomery(constants)) = constants {
+        *lib = lib.replace(
+            "#![forbid(unsafe_code)]",
+            "#![deny(unsafe_op_in_unsafe_fn)]",
+        );
         lib.push_str("\npub mod packing;\n\n");
         lib.push_str(&print_montgomery_constants(&constants));
         files.push(("src/constants_tests.rs", CONSTANT_TESTS.into()));
@@ -331,7 +334,7 @@ extern crate serde_json;
         );
         lib.push_str("\npub mod packing;\n\n");
         lib.push_str(&print_mersenne_constants(&constants));
-        files.extend(print_mersenne_packing(&approved, &ops));
+        files.extend(print_mersenne_packing(&approved, &ops, &extensions));
     } else {
         lib.insert_str(
             0,
@@ -368,11 +371,15 @@ extern crate serde_json;
     let compatibility =
         provenance::compatibility(manifest.is_some(), config.integrations.plonky3_compat);
     if !compatibility.is_empty() {
-        readme.push_str(concat!(
-            "\n## Plonky3 compatibility\n\n",
-            "This preset supports trait compatibility, type substitution, and wire compatibility ",
-            "with Plonky3 0.8.0 BabyBear. The included tests check the enabled backends and ",
-            "the serialization and raw byte formats.\n",
+        let field = if config.field.modulus == MERSENNE31_MODULUS {
+            "Mersenne31"
+        } else {
+            "BabyBear"
+        };
+        readme.push_str(&format!(
+            "\n## Plonky3 compatibility\n\nThis preset supports trait compatibility, type substitution, and wire compatibility \
+             with Plonky3 0.8.0 {field}. The included tests check the enabled backends and \
+             the serialization and raw byte formats.\n",
         ));
     }
     files.push(("README.md", readme));

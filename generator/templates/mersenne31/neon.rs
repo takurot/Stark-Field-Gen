@@ -61,3 +61,6 @@ fn interleave_impl(a: uint32x4_t, b: uint32x4_t, block: usize) -> (uint32x4_t, u
 include!("packed_ops.rs");
 
 include!("packed_tests.rs");
+
+#[cfg(feature = "plonky3")]
+include!("plonky3_packed.rs");

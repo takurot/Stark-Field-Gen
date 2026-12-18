@@ -1,8 +1,28 @@
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
 
+#[cfg(feature = "plonky3")]
+use core::convert::TryInto;
+#[cfg(feature = "plonky3")]
+use p3_field::{Packable, PackedValue};
+
+#[cfg(feature = "plonky3")]
+#[path = "plonky3.rs"]
+mod plonky3;
+#[cfg(feature = "plonky3")]
+#[path = "plonky3_extension.rs"]
+mod plonky3_extension;
+#[cfg(all(test, feature = "plonky3"))]
+#[path = "plonky3_extension_tests.rs"]
+mod plonky3_extension_tests;
+#[cfg(all(test, feature = "plonky3"))]
+#[path = "plonky3_tests.rs"]
+mod plonky3_tests;
+#[path = "traits.rs"]
+mod traits;
+
 /// A Mersenne31 element stored in a 31-bit word. Both 0 and the modulus represent zero.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
 #[repr(transparent)]
 pub struct Mersenne31(u32);
 
@@ -50,7 +70,13 @@ impl Hash for Mersenne31 {
     }
 }
 
+#[cfg(feature = "plonky3")]
+impl Packable for Mersenne31 {}
+
 include!("packing_backend.rs");
+
+#[cfg(feature = "plonky3")]
+const _: () = assert!(<Packing as PackedValue>::WIDTH == PACKING_WIDTH);
 
 macro_rules! packed_value {
     ($name:ident, $lanes:literal) => {
@@ -67,6 +93,40 @@ macro_rules! packed_value {
 
             pub fn as_slice(&self) -> &[Mersenne31] {
                 &self.0
+            }
+        }
+
+        #[cfg(feature = "plonky3")]
+        // SAFETY: The transparent wrapper has the size, alignment, and valid values of
+        // its lane array. Reborrowing its lanes exposes only valid Mersenne31 elements.
+        unsafe impl PackedValue for $name {
+            type Value = Mersenne31;
+            const WIDTH: usize = $lanes;
+
+            fn from_fn<F: FnMut(usize) -> Mersenne31>(f: F) -> Self {
+                Self(core::array::from_fn(f))
+            }
+
+            fn from_slice(slice: &[Mersenne31]) -> &Self {
+                let lanes: &[Mersenne31; $lanes] =
+                    slice.try_into().expect("incorrect slice length");
+                // SAFETY: Self has the same size, alignment, and valid values as the array.
+                unsafe { &*core::ptr::from_ref(lanes).cast::<Self>() }
+            }
+
+            fn from_slice_mut(slice: &mut [Mersenne31]) -> &mut Self {
+                let lanes: &mut [Mersenne31; $lanes] =
+                    slice.try_into().expect("incorrect slice length");
+                // SAFETY: This reborrows the entire exclusive array with identical layout.
+                unsafe { &mut *core::ptr::from_mut(lanes).cast::<Self>() }
+            }
+
+            fn as_slice(&self) -> &[Mersenne31] {
+                &self.0
+            }
+
+            fn as_slice_mut(&mut self) -> &mut [Mersenne31] {
+                &mut self.0
             }
         }
     };
@@ -131,7 +191,6 @@ impl PackedNeon {
         Self(lanes.map(Mersenne31))
     }
 }
-
 
 #[cfg(test)]
 pub(crate) fn assert_test_backend() {

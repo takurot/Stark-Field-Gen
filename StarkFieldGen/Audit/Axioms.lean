@@ -188,7 +188,8 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
       walkViolations "extensions" env `StarkFieldGen.Manifest.babyBearExtensions ++
       walkViolations "constants" env `StarkFieldGen.Manifest.koalaBearConstants ++
       walkViolations "extensions" env `StarkFieldGen.Manifest.koalaBearExtensions ++
-      walkViolations "constants" env `StarkFieldGen.Manifest.mersenne31Constants
+      walkViolations "constants" env `StarkFieldGen.Manifest.mersenne31Constants ++
+      walkViolations "extensions" env `StarkFieldGen.Manifest.mersenne31Extensions
   let violations := (check.run {}).1
   for v in violations do
     IO.eprintln s!"FAIL [{v.scope}] {v.decl}: {v.detail}"
