@@ -171,9 +171,10 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
   let audited := (List.range env.header.moduleNames.size).filter fun i =>
     isAuditedModule env.header.moduleNames[i]!
   let decls := audited.toArray.flatMap (env.header.moduleData[·]!.constNames)
-  let (certs, registryViolations) := match registryCerts env registry with
+  let registryResult : Array Name × Array Violation := match registryCerts env registry with
     | .ok certs => (certs.toArray, #[])
     | .error msg => (#[], #[⟨"registry", registry, msg⟩])
+  let (certs, registryViolations) := registryResult
   let check : StateM (NameMap NameSet) (Array Violation) := do
     let declViolations ← axiomViolations "decl" env decls
     let certAxiomViolations ← axiomViolations "cert" env certs
@@ -198,7 +199,7 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
       let theorems := decls.filter fun name => match env.find? name with
         | some (.thmInfo _) => true
         | _ => false
-      let unique := (theorems ++ certs).foldl (init := ({} : NameSet)) (·.insert ·)
+      let unique := (theorems ++ certs).foldl (fun (seen : NameSet) name => seen.insert name) {}
       let names := unique.toList.toArray.qsort fun x y => x.toString < y.toString
       let report : StateM (NameMap NameSet) (Array Json) := names.mapM fun decl => do
         let axioms := (← axiomsOf env decl).toList.map Name.toString |>.mergeSort
