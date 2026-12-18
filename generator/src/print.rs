@@ -319,7 +319,7 @@ fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind, mersenne31: b
                     concat!(
                         "/// # Safety
 ",
-                        "/// All values of `{ty}` meet the input range.
+                        "/// {safety}
 ",
                         "pub unsafe fn from_{ty}_unchecked(value: {ty}) -> u32 {{
     {reduce}
