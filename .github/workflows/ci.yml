@@ -212,6 +212,7 @@ jobs:
 
           [dependencies]
           verified-babybear = { path = "../native-babybear" }
+          verified-koalabear = { path = "../native-koalabear" }
           verified-mersenne31 = { path = "../native-mersenne31" }
           p3-field = "=0.8.0"
 
@@ -220,6 +221,7 @@ jobs:
           cat > target/p3-consumer/src/lib.rs <<'EOF'
           use p3_field::{PackedFieldPow2, PrimeField32, TwoAdicField};
           use verified_babybear::packing::BabyBear;
+          use verified_koalabear::packing::KoalaBear;
           use verified_mersenne31::packing::Mersenne31;
           use p3_field::extension::BinomiallyExtendable;
 
@@ -231,6 +233,7 @@ jobs:
 
           pub fn verify_adapter() {
               require_field::<BabyBear>();
+              require_field::<KoalaBear>();
               require_cubic::<Mersenne31>();
           }
           EOF

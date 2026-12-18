@@ -517,6 +517,12 @@ pub fn configure_features(toml: &mut String, integrations: &Integrations) {
     }
 }
 
+fn print_plonky3_tests(body: &str, field: &str) -> String {
+    let packing =
+        include_str!("../templates/plonky3_packing_tests.rs").replace("__sfg_field", field);
+    format!("{body}\n{packing}")
+}
+
 pub fn print_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
@@ -542,7 +548,10 @@ pub fn print_packing(
         ),
         (
             "src/plonky3_tests.rs",
-            include_str!("../templates/babybear/plonky3_tests.rs").into(),
+            print_plonky3_tests(
+                include_str!("../templates/babybear/plonky3_tests.rs"),
+                "BabyBear",
+            ),
         ),
     ];
     if let Some(build) = build {
@@ -598,7 +607,10 @@ pub fn print_mersenne_packing(
         ),
         (
             "src/plonky3_tests.rs",
-            include_str!("../templates/mersenne31/plonky3_tests.rs").into(),
+            print_plonky3_tests(
+                include_str!("../templates/mersenne31/plonky3_tests.rs"),
+                "Mersenne31",
+            ),
         ),
         (
             "src/plonky3_extension.rs",
