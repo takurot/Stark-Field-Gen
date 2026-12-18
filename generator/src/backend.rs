@@ -57,10 +57,19 @@ impl Backend {
         }
     }
 
+    pub fn mersenne_template(self) -> &'static str {
+        match self {
+            Self::Avx2 => include_str!("../templates/mersenne31/avx2.rs"),
+            Self::Neon => include_str!("../templates/mersenne31/neon.rs"),
+        }
+    }
+
     fn templates_digest(self) -> String {
         hex_digest(format!(
-            "{}  generator/templates/babybear/{}.rs\n{}  generator/templates/babybear/packed_ops.rs\n",
+            "{}  generator/templates/babybear/{}.rs\n{}  generator/templates/babybear/packed_ops.rs\n{}  generator/templates/mersenne31/{}.rs\n{}  generator/templates/mersenne31/packing.rs\n",
             hex_digest(self.template().as_bytes()), self.name(), hex_digest(PACKED_OPS.as_bytes()),
+            hex_digest(self.mersenne_template().as_bytes()), self.name(),
+            hex_digest(include_bytes!("../templates/mersenne31/packing.rs")),
         ).as_bytes())
     }
 

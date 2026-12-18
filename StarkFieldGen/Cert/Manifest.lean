@@ -41,6 +41,7 @@ def OpKind.name : OpKind → String
   | .scalarRecipe kind => kind.name
   | .packedRecipe kind => kind.name
   | .mersenneScalar kind => kind.name
+  | .mersennePacked kind => kind.name
 
 /-- The manifest entry's constants, read from the validated parameters. -/
 def RepParams.consts {p : ℕ} : (rep : Rep) → RepParams rep p → List (String × Nat)
@@ -76,7 +77,7 @@ private def packedJson (backend : String) (code : PackedRecipe) (instructions : 
     ("mu", hexNat code.mu),
     ("instructions", Lean.toJson instructions)]).compress
 
-private def codeJson : CertifiedCode → String
+private def codeJson (backend : Backend) : CertifiedCode → String
   | .straightLine prog => prog.canonicalJson
   | .mersenneScalar kind =>
     (Json.mkObj [
@@ -91,6 +92,16 @@ private def codeJson : CertifiedCode → String
       ("kind", code.kind.name),
       ("modulus", hexNat code.p),
       ("mu", hexNat code.mu)]).compress
+  | .mersennePacked kind =>
+    let instructions := if backend == .avx2 then kind.mersenneAvx2Instructions
+      else kind.mersenneNeonInstructions
+    (Json.mkObj [
+      ("format", "sfg-packed-recipe"),
+      ("version", Lean.toJson (1 : Nat)),
+      ("backend", backend.name),
+      ("kind", kind.name),
+      ("modulus", hexNat Mersenne31.p),
+      ("instructions", Lean.toJson instructions)]).compress
   | .avx2Recipe code => packedJson "avx2" code code.kind.avx2Instructions
   | .neonRecipe code => packedJson "neon" code code.kind.neonInstructions
 
@@ -179,7 +190,7 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln s!"allCerts has two certificates for \
       {e.op.name}/{e.rep.name}/{e.backend.name} mod {IR.hexNat e.p}"
     return 1
-  let irFiles := certs.map fun e => (e, (codeJson e.cert.prog).toUTF8)
+  let irFiles := certs.map fun e => (e, (codeJson e.backend e.cert.prog).toUTF8)
   let fields : List (String × Lean.Json) := [
     ("format", formatName),
     ("version", if config.isEmpty then formatVersion else 2),

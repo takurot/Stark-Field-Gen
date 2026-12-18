@@ -230,6 +230,34 @@ def fromIntCert := scalarCert .fromInt
 def fromCheckedCert := scalarCert .fromChecked
 def fromUncheckedCert := scalarCert .fromUnchecked
 
+private def avx2Cert (kind : PackedRecipeKind) :
+    VerifiedOp p .nonCanonical .avx2 (.mersennePacked kind) where
+  params := ⟨rfl⟩
+  prog := .mersennePacked kind
+  spec := ⟨rfl, rfl, mersenneAvx2_correct kind⟩
+
+def avx2AddCert := avx2Cert .add
+def avx2SubCert := avx2Cert .sub
+def avx2NegCert := avx2Cert .neg
+def avx2MulCert := avx2Cert .mul
+def avx2SquareCert := avx2Cert .square
+def avx2HalveCert := avx2Cert .halve
+def avx2InterleaveCert := avx2Cert .interleave
+
+private def neonCert (kind : PackedRecipeKind) :
+    VerifiedOp p .nonCanonical .neon (.mersennePacked kind) where
+  params := ⟨rfl⟩
+  prog := .mersennePacked kind
+  spec := ⟨rfl, rfl, mersenneNeon_correct kind⟩
+
+def neonAddCert := neonCert .add
+def neonSubCert := neonCert .sub
+def neonNegCert := neonCert .neg
+def neonMulCert := neonCert .mul
+def neonSquareCert := neonCert .square
+def neonHalveCert := neonCert .halve
+def neonInterleaveCert := neonCert .interleave
+
 end Mersenne31
 
 def phaseZeroCerts : List CertEntry := [cert% BabyBear.mulCert]
@@ -263,6 +291,13 @@ def allCerts : List CertEntry := [
   cert% Mersenne31.doubleCert, cert% Mersenne31.mulCert, cert% Mersenne31.squareCert,
   cert% Mersenne31.halveCert, cert% Mersenne31.canonicalCert, cert% Mersenne31.canonical64Cert,
   cert% Mersenne31.expCert, cert% Mersenne31.inverseCert, cert% Mersenne31.fromIntCert,
-  cert% Mersenne31.fromCheckedCert, cert% Mersenne31.fromUncheckedCert]
+  cert% Mersenne31.fromCheckedCert, cert% Mersenne31.fromUncheckedCert,
+  cert% Mersenne31.avx2AddCert, cert% Mersenne31.avx2SubCert,
+  cert% Mersenne31.avx2NegCert, cert% Mersenne31.avx2MulCert,
+  cert% Mersenne31.avx2SquareCert, cert% Mersenne31.avx2HalveCert,
+  cert% Mersenne31.avx2InterleaveCert, cert% Mersenne31.neonAddCert,
+  cert% Mersenne31.neonSubCert, cert% Mersenne31.neonNegCert,
+  cert% Mersenne31.neonMulCert, cert% Mersenne31.neonSquareCert,
+  cert% Mersenne31.neonHalveCert, cert% Mersenne31.neonInterleaveCert]
 
 end StarkFieldGen

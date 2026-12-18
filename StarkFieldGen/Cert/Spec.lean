@@ -47,11 +47,13 @@ inductive OpKind where
   | scalarRecipe (kind : ScalarRecipeKind)
   | packedRecipe (kind : PackedRecipeKind)
   | mersenneScalar (kind : Mersenne31.ScalarKind)
+  | mersennePacked (kind : PackedRecipeKind)
   deriving DecidableEq, Repr
 
 inductive CertifiedCode where
   | straightLine (program : Program)
   | mersenneScalar (kind : Mersenne31.ScalarKind)
+  | mersennePacked (kind : PackedRecipeKind)
   | scalarRecipe (code : ScalarRecipe)
   | avx2Recipe (code : PackedRecipe)
   | neonRecipe (code : PackedRecipe)
@@ -85,6 +87,10 @@ def Required (p : ℕ) : Rep → Backend → OpKind → CertifiedCode → Prop
   | .monty, .neon, .packedRecipe kind, .neonRecipe code => code.NeonCorrect p kind
   | .nonCanonical, .scalar, .mersenneScalar kind, .mersenneScalar code =>
     p = Mersenne31.p ∧ code = kind ∧ kind.Correct
+  | .nonCanonical, .avx2, .mersennePacked kind, .mersennePacked code =>
+    p = Mersenne31.p ∧ code = kind ∧ mersenneAvx2Correct kind
+  | .nonCanonical, .neon, .mersennePacked kind, .mersennePacked code =>
+    p = Mersenne31.p ∧ code = kind ∧ mersenneNeonCorrect kind
   | _, _, _, _ => False
 
 end StarkFieldGen

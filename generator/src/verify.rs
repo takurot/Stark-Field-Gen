@@ -9,7 +9,7 @@ use stark_field_gen::config::{Architecture, Config};
 use stark_field_gen::manifest::{
     collate_configured, configured_inputs_digest, hex_digest, BinomialExtension, Collated,
     Mersenne31Constants, MontgomeryConstants, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
-    KOALABEAR_MODULUS, MERSENNE31_MODULUS, MERSENNE31_SCALAR,
+    KOALABEAR_MODULUS, MERSENNE31_MODULUS, MERSENNE31_PACKED, MERSENNE31_SCALAR,
 };
 
 pub struct Error {
@@ -57,15 +57,14 @@ pub struct Verified {
 
 pub fn require_supported_field(config: &Config) -> Result<(), Error> {
     if config.field.modulus == MERSENNE31_MODULUS
-        && (config.targets.architectures != [Architecture::Fallback]
-            || config.integrations.plonky3_compat
+        && (config.integrations.plonky3_compat
             || config.integrations.serde
             || config.integrations.bytemuck
             || config.integrations.rand
             || config.integrations.generate_benches)
     {
         return Err(Error::verification(
-            "Mersenne31 currently supports the scalar crate",
+            "Mersenne31 integrations require the field adapter",
         ));
     }
     if ![BABYBEAR_MUL.modulus, KOALABEAR_MODULUS, MERSENNE31_MODULUS]
@@ -207,7 +206,11 @@ fn read_verified(
     let input = std::str::from_utf8(config).map_err(Error::config)?;
     let modulus = Config::parse(input).map_err(Error::config)?.field.modulus;
     let required: Vec<_> = if modulus == MERSENNE31_MODULUS {
-        MERSENNE31_SCALAR.to_vec()
+        MERSENNE31_SCALAR
+            .iter()
+            .chain(MERSENNE31_PACKED)
+            .copied()
+            .collect()
     } else {
         BABYBEAR_SCALAR
             .iter()

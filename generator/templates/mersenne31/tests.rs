@@ -29,6 +29,7 @@ fn zero_representations_agree_for_comparison_hash_and_inverse() {
 
 #[test]
 fn storage_boundary_arithmetic() {
+    super::packing::assert_test_backend();
     let p = u128::from(MODULUS);
     let words = [0, 1, 2, MODULUS - 2, MODULUS - 1, MODULUS];
     let canonical = |word| u128::from(as_canonical_u32(word));

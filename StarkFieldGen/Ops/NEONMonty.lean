@@ -39,15 +39,15 @@ private theorem unsignedMin (x y : UInt32) : (min x y).toNat = min x.toNat y.toN
     rw [ite_eq_right h, Nat.min_eq_right (by omega)]
 
 theorem add_lane {p : Nat} {a b : Lanes} (i : Fin 4)
-    (hp : p < 2 ^ 31) (ha : (a i).toNat < p) (hb : (b i).toNat < p) :
+    (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) (hb : (b i).toNat ≤ p) :
     (add p a b i).toNat =
       if (a i).toNat + (b i).toNat < p then (a i).toNat + (b i).toNat
       else (a i).toNat + (b i).toNat - p := by
   let x := a i
   let y := b i
   let prime := UInt32.ofNat p
-  change x.toNat < p at ha
-  change y.toNat < p at hb
+  change x.toNat ≤ p at ha
+  change y.toNat ≤ p at hb
   have hprime : prime.toNat = p := by
     rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
   have hsum : (x + y).toNat = x.toNat + y.toNat :=
@@ -63,15 +63,15 @@ theorem add_lane {p : Nat} {a b : Lanes} (i : Fin 4)
     exact Nat.min_eq_right (by omega)
 
 theorem sub_lane {p : Nat} {a b : Lanes} (i : Fin 4)
-    (hp : p < 2 ^ 31) (ha : (a i).toNat < p) (hb : (b i).toNat < p) :
+    (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) (hb : (b i).toNat ≤ p) :
     (sub p a b i).toNat =
       if (a i).toNat < (b i).toNat then (a i).toNat + p - (b i).toNat
       else (a i).toNat - (b i).toNat := by
   let x := a i
   let y := b i
   let prime := UInt32.ofNat p
-  change x.toNat < p at ha
-  change y.toNat < p at hb
+  change x.toNat ≤ p at ha
+  change y.toNat ≤ p at hb
   have hprime : prime.toNat = p := by
     rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
   change (min (x - y) (x - y + prime)).toNat = _
@@ -89,11 +89,11 @@ theorem sub_lane {p : Nat} {a b : Lanes} (i : Fin 4)
 
 
 theorem neg_lane {p : Nat} {a : Lanes} (i : Fin 4)
-    (hp : p < 2 ^ 31) (ha : (a i).toNat < p) :
+    (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) :
     (neg p a i).toNat = if (a i).toNat = 0 then 0 else p - (a i).toNat := by
   let x := a i
   let prime := UInt32.ofNat p
-  change x.toNat < p at ha
+  change x.toNat ≤ p at ha
   have hprime : prime.toNat = p := UInt32.toNat_ofNat_of_lt' (show p < 2 ^ 32 by omega)
   have hle : x ≤ prime := UInt32.le_iff_toNat_le.mpr (by omega)
   change ((prime - x) &&& ~~~(if x == 0 then 0xffffffff else 0)).toNat =
@@ -113,11 +113,11 @@ theorem neg_lane {p : Nat} {a : Lanes} (i : Fin 4)
       UInt32.toNat_sub_of_le prime x hle, hprime]
 
 theorem halve_lane {p : Nat} {a : Lanes} (i : Fin 4)
-    (hp : p < 2 ^ 31) (ha : (a i).toNat < p) :
+    (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) :
     (halve p a i).toNat = ((a i).toNat + (if (a i).toNat % 2 = 0 then 0 else p)) / 2 := by
   let x := a i
   let prime := UInt32.ofNat p
-  change x.toNat < p at ha
+  change x.toNat ≤ p at ha
   have hprime : prime.toNat = p := UInt32.toNat_ofNat_of_lt' (show p < 2 ^ 32 by omega)
   have hparity : (x &&& (1 : UInt32)).toNat = x.toNat % 2 := by simp
   let toAdd := prime &&& (if (x &&& 1) != 0 then 0xffffffff else 0)
@@ -150,7 +150,7 @@ private theorem signedBounds (x : UInt32) : -0x80000000 ≤ signed x ∧ signed 
   rw [signedFormula]
   split <;> omega
 
-private theorem signedOfCanonical (x : UInt32) (h : x.toNat < 0x80000000) :
+theorem signedOfCanonical (x : UInt32) (h : x.toNat < 0x80000000) :
     signed x = (x.toNat : Int) := by
   rw [signedFormula, ite_eq_left (show (x.toNat : Int) < 0x80000000 by omega)]
 

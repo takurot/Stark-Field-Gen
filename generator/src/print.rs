@@ -533,10 +533,51 @@ pub fn print_packing(
     if !backends.is_empty() {
         files.push(("src/packed_ops.rs", backend::PACKED_OPS.into()));
         files.push((
+            "src/packed_tests.rs",
+            include_str!("../templates/babybear/packed_tests.rs").into(),
+        ));
+        files.push((
             "src/plonky3_packed.rs",
             include_str!("../templates/babybear/plonky3_packed.rs").into(),
         ));
     }
+    files.extend(print_native_packing(backends, collated, false));
+    files
+}
+
+pub fn print_mersenne_packing(
+    backends: &[ApprovedBackend],
+    collated: &[Collated],
+) -> Vec<(&'static str, String)> {
+    let (selection, build) = backend::print_selection(backends);
+    let mut files = vec![
+        (
+            "src/packing.rs",
+            include_str!("../templates/mersenne31/packing.rs").into(),
+        ),
+        (
+            "src/packing_backend.rs",
+            selection.replace("= BabyBear;", "= Mersenne31;"),
+        ),
+    ];
+    if let Some(build) = build {
+        files.push(("build.rs", build));
+        files.push(("src/packed_ops.rs", backend::PACKED_OPS.into()));
+        files.push((
+            "src/packed_tests.rs",
+            include_str!("../templates/mersenne31/packed_tests.rs").into(),
+        ));
+    }
+    files.extend(print_native_packing(backends, collated, true));
+    files
+}
+
+fn print_native_packing(
+    backends: &[ApprovedBackend],
+    collated: &[Collated],
+    mersenne31: bool,
+) -> Vec<(&'static str, String)> {
+    let mut files = Vec::new();
     for packed in backends {
         let backend = packed.backend();
         let path = match backend {
@@ -550,7 +591,9 @@ pub fn print_packing(
         let first = ops
             .peek()
             .expect("an approved packed backend has certificates");
-        let mut module = format!("const MU: u32 = {:#x};\n", first.entry.consts[0].value.0);
+        let mut module = first.entry.consts.first().map_or_else(String::new, |mu| {
+            format!("const MU: u32 = {:#x};\n", mu.value.0)
+        });
         for c in ops {
             writeln!(
                 module,
@@ -559,7 +602,11 @@ pub fn print_packing(
             )
             .unwrap();
         }
-        module += backend.template();
+        module += if mersenne31 {
+            backend.mersenne_template()
+        } else {
+            backend.template()
+        };
         files.push((path, module));
     }
     files

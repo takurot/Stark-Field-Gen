@@ -16,6 +16,7 @@ private def cases (a b : Lanes32) : IO Unit := do
   row "min_epu32" a (some b) (minEpu32 a b)
   row "sign_epi32" a (some b) (signEpi32 a b)
   row "srli_epi32_1" a none (srliEpi32 1 a)
+  row "srli_epi64_31" a none (toLanes32 (srliEpi64 31 (toLanes64 a)))
   row "srli_epi64_32" a none (toLanes32 (srliEpi64 32 (toLanes64 a)))
   row "mul_epu32" a (some b) (toLanes32 (mulEpu32 a b))
   row "mul_epi32" a (some b) (toLanes32 (mulEpi32 a b))

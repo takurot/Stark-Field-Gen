@@ -223,7 +223,7 @@ pub struct PackedRecipe {
     backend: String,
     pub kind: PackedRecipeKind,
     modulus: Hex,
-    mu: Hex,
+    mu: Option<Hex>,
     pub instructions: Vec<String>,
 }
 
@@ -337,6 +337,18 @@ impl Requirement {
         }
     }
 
+    const fn mersenne_packed(
+        backend: &'static str,
+        op: &'static str,
+        recipe: PackedRecipeKind,
+    ) -> Self {
+        Self {
+            backend,
+            recipe: Some(RecipeKind::Packed(recipe)),
+            ..Self::mersenne_scalar(op)
+        }
+    }
+
     fn matches(&self, e: &Entry) -> bool {
         e.op == self.op
             && e.rep == self.rep
@@ -375,6 +387,23 @@ pub const MERSENNE31_SCALAR: &[Requirement] = &[
 ];
 
 pub const KOALABEAR_MODULUS: u64 = 0x7f00_0001;
+
+pub const MERSENNE31_PACKED: &[Requirement] = &[
+    Requirement::mersenne_packed("avx2", "add", PackedRecipeKind::Add),
+    Requirement::mersenne_packed("avx2", "sub", PackedRecipeKind::Sub),
+    Requirement::mersenne_packed("avx2", "neg", PackedRecipeKind::Neg),
+    Requirement::mersenne_packed("avx2", "mul", PackedRecipeKind::Mul),
+    Requirement::mersenne_packed("avx2", "square", PackedRecipeKind::Square),
+    Requirement::mersenne_packed("avx2", "halve", PackedRecipeKind::Halve),
+    Requirement::mersenne_packed("avx2", "interleave", PackedRecipeKind::Interleave),
+    Requirement::mersenne_packed("neon", "add", PackedRecipeKind::Add),
+    Requirement::mersenne_packed("neon", "sub", PackedRecipeKind::Sub),
+    Requirement::mersenne_packed("neon", "neg", PackedRecipeKind::Neg),
+    Requirement::mersenne_packed("neon", "mul", PackedRecipeKind::Mul),
+    Requirement::mersenne_packed("neon", "square", PackedRecipeKind::Square),
+    Requirement::mersenne_packed("neon", "halve", PackedRecipeKind::Halve),
+    Requirement::mersenne_packed("neon", "interleave", PackedRecipeKind::Interleave),
+];
 
 pub const BABYBEAR_MUL: Requirement = Requirement {
     op: "mul",
@@ -999,7 +1028,7 @@ fn collate_ir(
             || program.kind.name() != entry.op
             || program.backend != entry.backend
             || program.modulus != entry.modulus
-            || entry.consts.first().is_none_or(|c| c.value != program.mu)
+            || entry.consts.first().map(|c| c.value) != program.mu
             || program.instructions.is_empty()
         {
             return Err(Refusal::SignatureMismatch {
