@@ -32,6 +32,7 @@ pub struct Manifest {
     pub inputs_digest: String,
     pub entries: Vec<Entry>,
     pub baby_bear_constants: Option<BabyBearConstants>,
+    pub baby_bear_extensions: Option<Vec<BabyBearExtension>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,6 +60,52 @@ impl BabyBearConstants {
             .any(|value| value.0 >= BABYBEAR_MUL.modulus)
         {
             return Err("BabyBear constant falls outside the Montgomery representation");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BabyBearExtension {
+    pub degree: usize,
+    pub w: Hex,
+    pub dth_root: Hex,
+    pub generator: Vec<Hex>,
+    pub two_adicity: usize,
+    pub high_two_adic: Vec<Vec<Hex>>,
+    pub algebra_id: String,
+}
+
+impl BabyBearExtension {
+    pub fn check_all(extensions: &[Self]) -> Result<(), &'static str> {
+        let expected = [(4, 11, 29), (5, 2, 27), (8, 11, 30)];
+        if extensions.len() != expected.len() {
+            return Err("verified manifest must contain all BabyBear extensions");
+        }
+        for (extension, (degree, w, adicity)) in extensions.iter().zip(expected) {
+            let modulus = BABYBEAR_MUL.modulus;
+            let encoded_w = (w << 32) % modulus;
+            if extension.degree != degree
+                || extension.w.0 != encoded_w
+                || extension.two_adicity != adicity
+                || extension.generator.len() != degree
+                || extension.high_two_adic.len() != adicity - 27
+                || extension
+                    .high_two_adic
+                    .iter()
+                    .any(|row| row.len() != degree)
+                || extension.algebra_id != format!("p3-power-basis-v1:X^{degree}-{w}")
+            {
+                return Err("invalid BabyBear extension shape or basis identifier");
+            }
+            if std::iter::once(&extension.dth_root)
+                .chain(&extension.generator)
+                .chain(extension.high_two_adic.iter().flatten())
+                .any(|word| word.0 >= modulus)
+            {
+                return Err("BabyBear extension coefficient is outside the Montgomery range");
+            }
         }
         Ok(())
     }
@@ -185,6 +232,7 @@ const MANIFEST_OBJECTS: &[&[&str]] = &[
     &["entries", "*"],
     &["entries", "*", "consts", "*"],
     &["babyBearConstants"],
+    &["babyBearExtensions", "*"],
 ];
 const IR_OBJECTS: &[&[&str]] = &[
     &[],

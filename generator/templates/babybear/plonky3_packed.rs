@@ -155,3 +155,5 @@ unsafe impl PackedFieldPow2 for Packed {
         interleave(*self, other, block_len)
     }
 }
+
+include!("plonky3_packed_extensions.rs");

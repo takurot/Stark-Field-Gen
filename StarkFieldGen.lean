@@ -6,6 +6,7 @@ import StarkFieldGen.IR.NEON
 import StarkFieldGen.Field.Monty
 import StarkFieldGen.Field.PowMod
 import StarkFieldGen.Field.BabyBear
+import StarkFieldGen.Field.BabyBearExtensionData
 import StarkFieldGen.Ops.MontyMul
 import StarkFieldGen.Ops.MontyScalar
 import StarkFieldGen.Ops.MontyConvert

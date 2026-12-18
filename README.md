@@ -67,7 +67,8 @@ native backends.
 Set `integrations.plonky3_compat = true` and `integrations.serde = true` in the
 generator configuration to enable the Plonky3 0.8.0 traits by default in the
 generated crate. The `integrations.bytemuck` and `integrations.rand` settings
-enable byte inspection and rejection sampling, respectively.
+enable byte inspection and rejection sampling, respectively. The Plonky3
+adapter provides the pinned BabyBear binomial extensions of degrees 4, 5, and 8.
 
 ## Roadmap
 
