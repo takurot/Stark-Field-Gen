@@ -35,6 +35,33 @@ pub struct Manifest {
     pub baby_bear_extensions: Option<Vec<BinomialExtension>>,
     pub koala_bear_constants: Option<MontgomeryConstants>,
     pub koala_bear_extensions: Option<Vec<BinomialExtension>>,
+    pub mersenne31_constants: Option<Mersenne31Constants>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Mersenne31Constants {
+    pub zero: Hex,
+    pub one: Hex,
+    pub two: Hex,
+    pub neg_one: Hex,
+    pub generator: Hex,
+}
+
+impl Mersenne31Constants {
+    pub fn check(&self) -> Result<(), &'static str> {
+        if [
+            self.zero.0,
+            self.one.0,
+            self.two.0,
+            self.neg_one.0,
+            self.generator.0,
+        ] != [0, 1, 2, MERSENNE31_MODULUS - 1, 7]
+        {
+            return Err("invalid Mersenne31 constants");
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -183,6 +210,7 @@ impl PackedRecipeKind {
 
 #[derive(Clone, Copy, Debug)]
 enum RecipeKind {
+    MersenneScalar,
     Scalar(ScalarRecipeKind),
     Packed(PackedRecipeKind),
 }
@@ -197,6 +225,15 @@ pub struct PackedRecipe {
     modulus: Hex,
     mu: Hex,
     pub instructions: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MersenneScalarRecipe {
+    format: String,
+    version: u32,
+    kind: String,
+    modulus: Hex,
 }
 
 #[derive(Deserialize)]
@@ -229,7 +266,7 @@ const OPS: &[&str] = &[
 ];
 const BACKENDS: &[&str] = &["scalar", "avx2", "neon"];
 /// Each representation, with the names of its constants in order.
-const REPS: &[(&str, &[&str])] = &[("monty", &["mu"])];
+const REPS: &[(&str, &[&str])] = &[("monty", &["mu"]), ("non_canonical", &[])];
 
 /// Where the schema has an object. `*` stands for every element of an array.
 const MANIFEST_OBJECTS: &[&[&str]] = &[
@@ -240,6 +277,7 @@ const MANIFEST_OBJECTS: &[&[&str]] = &[
     &["babyBearExtensions", "*"],
     &["koalaBearConstants"],
     &["koalaBearExtensions", "*"],
+    &["mersenne31Constants"],
 ];
 const IR_OBJECTS: &[&[&str]] = &[
     &[],
@@ -262,6 +300,18 @@ pub struct Requirement {
 }
 
 impl Requirement {
+    const fn mersenne_scalar(op: &'static str) -> Self {
+        Self {
+            op,
+            rep: "non_canonical",
+            backend: "scalar",
+            modulus: MERSENNE31_MODULUS,
+            inputs: &[],
+            outputs: &[],
+            recipe: Some(RecipeKind::MersenneScalar),
+        }
+    }
+
     pub fn with_modulus(self, modulus: u64) -> Self {
         Self { modulus, ..self }
     }
@@ -304,6 +354,25 @@ impl fmt::Display for Requirement {
         )
     }
 }
+
+pub const MERSENNE31_MODULUS: u64 = 0x7fff_ffff;
+
+pub const MERSENNE31_SCALAR: &[Requirement] = &[
+    Requirement::mersenne_scalar("add"),
+    Requirement::mersenne_scalar("sub"),
+    Requirement::mersenne_scalar("neg"),
+    Requirement::mersenne_scalar("double"),
+    Requirement::mersenne_scalar("mul"),
+    Requirement::mersenne_scalar("square"),
+    Requirement::mersenne_scalar("halve"),
+    Requirement::mersenne_scalar("as_canonical_u32"),
+    Requirement::mersenne_scalar("as_canonical_u64"),
+    Requirement::mersenne_scalar("exp_u64"),
+    Requirement::mersenne_scalar("try_inverse"),
+    Requirement::mersenne_scalar("from_int"),
+    Requirement::mersenne_scalar("from_checked"),
+    Requirement::mersenne_scalar("from_unchecked"),
+];
 
 pub const KOALABEAR_MODULUS: u64 = 0x7f00_0001;
 
@@ -525,6 +594,7 @@ impl std::error::Error for Refusal {}
 /// The program shape validated before printing.
 #[derive(Debug)]
 pub enum CollatedCode {
+    MersenneScalar,
     StraightLine { program: Program, regs: Vec<Ty> },
     ScalarRecipe(ScalarRecipeKind),
     PackedRecipe(PackedRecipe),
@@ -867,6 +937,28 @@ fn collate_ir(
             path,
             expected: entry.ir_digest.clone(),
             actual,
+        });
+    }
+    if let Some(RecipeKind::MersenneScalar) = required.recipe {
+        let program: MersenneScalarRecipe = parse(&path, bytes)?;
+        if program.format != "sfg-mersenne-scalar-recipe" || program.version != 1 {
+            return Err(Refusal::UnsupportedIr {
+                path,
+                format: program.format,
+                version: program.version,
+            });
+        }
+        if program.kind != entry.op || program.modulus != entry.modulus {
+            return Err(Refusal::SignatureMismatch {
+                key: required.to_string(),
+                expected: "the certified Mersenne31 scalar recipe".into(),
+                found: "a different recipe or modulus".into(),
+            });
+        }
+        return Ok(Collated {
+            required,
+            entry: entry.clone(),
+            code: CollatedCode::MersenneScalar,
         });
     }
     if let Some(RecipeKind::Scalar(expected)) = required.recipe {

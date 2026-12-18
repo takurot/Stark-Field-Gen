@@ -208,6 +208,30 @@ def neonInterleaveCert := montyNEONCert params .interleave
 
 end KoalaBear
 
+namespace Mersenne31
+
+private def scalarCert (kind : ScalarKind) : VerifiedOp p .nonCanonical .scalar (.mersenneScalar kind) where
+  params := ⟨rfl⟩
+  prog := .mersenneScalar kind
+  spec := ⟨rfl, rfl, kind.correct⟩
+
+def addCert := scalarCert .add
+def subCert := scalarCert .sub
+def negCert := scalarCert .neg
+def doubleCert := scalarCert .double
+def mulCert := scalarCert .mul
+def squareCert := scalarCert .square
+def halveCert := scalarCert .halve
+def canonicalCert := scalarCert .asCanonicalU32
+def canonical64Cert := scalarCert .asCanonicalU64
+def expCert := scalarCert .expU64
+def inverseCert := scalarCert .tryInverse
+def fromIntCert := scalarCert .fromInt
+def fromCheckedCert := scalarCert .fromChecked
+def fromUncheckedCert := scalarCert .fromUnchecked
+
+end Mersenne31
+
 def phaseZeroCerts : List CertEntry := [cert% BabyBear.mulCert]
 
 def allCerts : List CertEntry := [
@@ -234,6 +258,11 @@ def allCerts : List CertEntry := [
   cert% KoalaBear.avx2InterleaveCert, cert% KoalaBear.neonAddCert,
   cert% KoalaBear.neonSubCert, cert% KoalaBear.neonNegCert,
   cert% KoalaBear.neonMulCert, cert% KoalaBear.neonSquareCert,
-  cert% KoalaBear.neonHalveCert, cert% KoalaBear.neonInterleaveCert]
+  cert% KoalaBear.neonHalveCert, cert% KoalaBear.neonInterleaveCert,
+  cert% Mersenne31.addCert, cert% Mersenne31.subCert, cert% Mersenne31.negCert,
+  cert% Mersenne31.doubleCert, cert% Mersenne31.mulCert, cert% Mersenne31.squareCert,
+  cert% Mersenne31.halveCert, cert% Mersenne31.canonicalCert, cert% Mersenne31.canonical64Cert,
+  cert% Mersenne31.expCert, cert% Mersenne31.inverseCert, cert% Mersenne31.fromIntCert,
+  cert% Mersenne31.fromCheckedCert, cert% Mersenne31.fromUncheckedCert]
 
 end StarkFieldGen

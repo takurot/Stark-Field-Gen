@@ -8,7 +8,8 @@ use serde_json::Value;
 use stark_field_gen::config::{Architecture, Config};
 use stark_field_gen::manifest::{
     collate_configured, configured_inputs_digest, hex_digest, BinomialExtension, Collated,
-    MontgomeryConstants, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR, KOALABEAR_MODULUS,
+    Mersenne31Constants, MontgomeryConstants, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
+    KOALABEAR_MODULUS, MERSENNE31_MODULUS, MERSENNE31_SCALAR,
 };
 
 pub struct Error {
@@ -39,18 +40,37 @@ impl Error {
     }
 }
 
+pub enum FieldConstants {
+    Montgomery(MontgomeryConstants),
+    Mersenne31(Mersenne31Constants),
+}
+
 pub struct Verified {
     pub revision: String,
     pub manifest: Value,
     pub ops: Vec<Collated>,
-    pub constants: MontgomeryConstants,
+    pub constants: FieldConstants,
     pub extensions: Vec<BinomialExtension>,
     pub audit: crate::provenance::AuditReport,
     pub lean_inputs: Value,
 }
 
 pub fn require_supported_field(config: &Config) -> Result<(), Error> {
-    if ![BABYBEAR_MUL.modulus, KOALABEAR_MODULUS].contains(&config.field.modulus) {
+    if config.field.modulus == MERSENNE31_MODULUS
+        && (config.targets.architectures != [Architecture::Fallback]
+            || config.integrations.plonky3_compat
+            || config.integrations.serde
+            || config.integrations.bytemuck
+            || config.integrations.rand
+            || config.integrations.generate_benches)
+    {
+        return Err(Error::verification(
+            "Mersenne31 currently supports the scalar crate",
+        ));
+    }
+    if ![BABYBEAR_MUL.modulus, KOALABEAR_MODULUS, MERSENNE31_MODULUS]
+        .contains(&config.field.modulus)
+    {
         return Err(Error::verification(
             "no certificates are available for field.modulus",
         ));
@@ -186,30 +206,43 @@ fn read_verified(
 ) -> Result<(Verified, Vec<u8>), Error> {
     let input = std::str::from_utf8(config).map_err(Error::config)?;
     let modulus = Config::parse(input).map_err(Error::config)?.field.modulus;
-    let required: Vec<_> = BABYBEAR_SCALAR
-        .iter()
-        .chain(BABYBEAR_PACKED)
-        .map(|requirement| requirement.with_modulus(modulus))
-        .collect();
+    let required: Vec<_> = if modulus == MERSENNE31_MODULUS {
+        MERSENNE31_SCALAR.to_vec()
+    } else {
+        BABYBEAR_SCALAR
+            .iter()
+            .chain(BABYBEAR_PACKED)
+            .map(|requirement| requirement.with_modulus(modulus))
+            .collect()
+    };
     let collated = collate_configured(output, repo, revision, &required, config)
         .map_err(Error::verification)?;
-    let (constants, extensions) = if modulus == KOALABEAR_MODULUS {
-        (
-            collated.manifest.koala_bear_constants,
-            collated.manifest.koala_bear_extensions,
-        )
+    let (constants, extensions) = if modulus == MERSENNE31_MODULUS {
+        let constants = collated.manifest.mersenne31_constants.ok_or_else(|| {
+            Error::verification("verified manifest is missing Mersenne31 constants")
+        })?;
+        constants.check().map_err(Error::verification)?;
+        (FieldConstants::Mersenne31(constants), Vec::new())
     } else {
-        (
-            collated.manifest.baby_bear_constants,
-            collated.manifest.baby_bear_extensions,
-        )
+        let (constants, extensions) = if modulus == KOALABEAR_MODULUS {
+            (
+                collated.manifest.koala_bear_constants,
+                collated.manifest.koala_bear_extensions,
+            )
+        } else {
+            (
+                collated.manifest.baby_bear_constants,
+                collated.manifest.baby_bear_extensions,
+            )
+        };
+        let constants = constants
+            .ok_or_else(|| Error::verification("verified manifest is missing field constants"))?;
+        constants.check(modulus).map_err(Error::verification)?;
+        let extensions = extensions
+            .ok_or_else(|| Error::verification("verified manifest is missing field extensions"))?;
+        BinomialExtension::check_all(&extensions, modulus).map_err(Error::verification)?;
+        (FieldConstants::Montgomery(constants), extensions)
     };
-    let constants = constants
-        .ok_or_else(|| Error::verification("verified manifest is missing field constants"))?;
-    constants.check(modulus).map_err(Error::verification)?;
-    let extensions = extensions
-        .ok_or_else(|| Error::verification("verified manifest is missing field extensions"))?;
-    BinomialExtension::check_all(&extensions, modulus).map_err(Error::verification)?;
     let axioms = fs::read(output.join("axioms.json")).map_err(Error::verification)?;
     let audit = crate::provenance::AuditReport::parse(&axioms, &collated.ops)
         .map_err(Error::verification)?;

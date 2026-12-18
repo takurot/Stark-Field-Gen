@@ -3,6 +3,7 @@ import StarkFieldGen.IR.Check
 import StarkFieldGen.Field.Monty
 import StarkFieldGen.Cert.ScalarRecipe
 import StarkFieldGen.Cert.PackedRecipe
+import StarkFieldGen.Cert.NonCanonicalRecipe
 
 /-!
 # Required statements for certificates
@@ -27,7 +28,7 @@ def IR.Program.sig? (prog : Program) : Option (List Ty × List Ty) := do
   pure (prog.inputs, outs)
 
 inductive Rep where
-  | monty
+  | monty | nonCanonical
   deriving DecidableEq, Repr
 
 /-- Validated parameters of a representation. A certificate carries them, so its modulus meets the
@@ -35,6 +36,7 @@ side conditions of its representation. For Montgomery these rule out a degenerat
 `0`, for which `V p` is empty and `Required` would hold vacuously. -/
 abbrev RepParams : Rep → ℕ → Type
   | .monty, p => {mu : ℕ // Monty.Params p mu}
+  | .nonCanonical, p => PLift (p = Mersenne31.p)
 
 inductive Backend where
   | scalar | avx2 | neon
@@ -44,10 +46,12 @@ inductive OpKind where
   | add | sub | neg | double | mul | square | halve | asCanonicalU32
   | scalarRecipe (kind : ScalarRecipeKind)
   | packedRecipe (kind : PackedRecipeKind)
+  | mersenneScalar (kind : Mersenne31.ScalarKind)
   deriving DecidableEq, Repr
 
 inductive CertifiedCode where
   | straightLine (program : Program)
+  | mersenneScalar (kind : Mersenne31.ScalarKind)
   | scalarRecipe (code : ScalarRecipe)
   | avx2Recipe (code : PackedRecipe)
   | neonRecipe (code : PackedRecipe)
@@ -79,6 +83,8 @@ def Required (p : ℕ) : Rep → Backend → OpKind → CertifiedCode → Prop
   | .monty, .scalar, .scalarRecipe kind, .scalarRecipe code => code.Correct p kind
   | .monty, .avx2, .packedRecipe kind, .avx2Recipe code => code.Avx2Correct p kind
   | .monty, .neon, .packedRecipe kind, .neonRecipe code => code.NeonCorrect p kind
+  | .nonCanonical, .scalar, .mersenneScalar kind, .mersenneScalar code =>
+    p = Mersenne31.p ∧ code = kind ∧ kind.Correct
   | _, _, _, _ => False
 
 end StarkFieldGen

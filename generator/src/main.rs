@@ -13,14 +13,14 @@ use stark_field_gen::backend::{approve_packing, ApprovedBackend, Backend};
 use stark_field_gen::config::{valid_package_name, Architecture, Config};
 use stark_field_gen::manifest::{
     bundled_babybear_mul, collate, hex_digest, Collated, CollatedCode, BABYBEAR_MUL,
-    KOALABEAR_MODULUS, P0_REQUIRED,
+    KOALABEAR_MODULUS, MERSENNE31_MODULUS, P0_REQUIRED,
 };
 use stark_field_gen::print::{
-    configure_features, print_crate, print_extensions, print_montgomery_constants, print_package,
-    print_packing, CONSTANT_TESTS,
+    configure_features, print_crate, print_extensions, print_mersenne_constants,
+    print_montgomery_constants, print_package, print_packing, CONSTANT_TESTS,
 };
 
-use verify::Error;
+use verify::{Error, FieldConstants};
 
 const USAGE: &str = "usage: stark-field-gen validate-config --config <path>\n\
                      stark-field-gen verify --config <path>\n\
@@ -283,15 +283,17 @@ fn write_configured(
         revision.as_deref().unwrap_or("unverified"),
         &ops,
     );
-    let mut readme = format!(
-        "# {}\n\nBabyBear scalar Montgomery multiplication.\n",
-        config.package.name
-    );
+    let description = if config.field.modulus == MERSENNE31_MODULUS {
+        "Mersenne31 scalar arithmetic with 31-bit storage."
+    } else {
+        "BabyBear scalar Montgomery multiplication."
+    };
+    let mut readme = format!("# {}\n\n{description}\n", config.package.name);
     let (_, lib) = files
         .iter_mut()
         .find(|(path, _)| *path == "src/lib.rs")
         .expect("printed crate has a library");
-    if let Some(constants) = constants {
+    if let Some(FieldConstants::Montgomery(constants)) = constants {
         *lib = lib.replace(
             "#![forbid(unsafe_code)]",
             "#![deny(unsafe_op_in_unsafe_fn)]",
@@ -321,6 +323,17 @@ extern crate serde_json;
         files.push(("src/constants_tests.rs", CONSTANT_TESTS.into()));
         files.extend(print_packing(&approved, &ops));
         files.extend(print_extensions(&extensions));
+    } else if let Some(FieldConstants::Mersenne31(constants)) = constants {
+        *lib = lib.replace(
+            "#![forbid(unsafe_code)]",
+            "#![deny(unsafe_op_in_unsafe_fn)]",
+        );
+        lib.push_str("\npub mod packing;\n\n");
+        lib.push_str(&print_mersenne_constants(&constants));
+        files.push((
+            "src/packing.rs",
+            include_str!("../templates/mersenne31/packing.rs").into(),
+        ));
     } else {
         lib.insert_str(
             0,

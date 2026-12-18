@@ -22,6 +22,7 @@ open IR
 
 def Rep.name : Rep → String
   | .monty => "monty"
+  | .nonCanonical => "non_canonical"
 
 def Backend.name : Backend → String
   | .scalar => "scalar"
@@ -39,10 +40,12 @@ def OpKind.name : OpKind → String
   | .asCanonicalU32 => "as_canonical_u32"
   | .scalarRecipe kind => kind.name
   | .packedRecipe kind => kind.name
+  | .mersenneScalar kind => kind.name
 
 /-- The manifest entry's constants, read from the validated parameters. -/
 def RepParams.consts {p : ℕ} : (rep : Rep) → RepParams rep p → List (String × Nat)
   | .monty, ⟨mu, _⟩ => [("mu", mu)]
+  | .nonCanonical, _ => []
 
 namespace Manifest
 
@@ -75,6 +78,12 @@ private def packedJson (backend : String) (code : PackedRecipe) (instructions : 
 
 private def codeJson : CertifiedCode → String
   | .straightLine prog => prog.canonicalJson
+  | .mersenneScalar kind =>
+    (Json.mkObj [
+      ("format", "sfg-mersenne-scalar-recipe"),
+      ("version", Lean.toJson (1 : Nat)),
+      ("kind", kind.name),
+      ("modulus", hexNat Mersenne31.p)]).compress
   | .scalarRecipe code =>
     (Json.mkObj [
       ("format", "sfg-scalar-recipe"),
@@ -145,6 +154,13 @@ def koalaBearExtensions : Json :=
   .arr #[extensionJson KoalaBear.encode KoalaBear.degreeFourData,
     extensionJson KoalaBear.encode KoalaBear.degreeEightData]
 
+def mersenne31Constants : Json := Json.mkObj [
+    ("zero", hexNat Mersenne31.ZERO),
+    ("one", hexNat Mersenne31.ONE),
+    ("two", hexNat Mersenne31.TWO),
+    ("negOne", hexNat Mersenne31.NEG_ONE),
+    ("generator", hexNat Mersenne31.GENERATOR)]
+
 end Manifest
 
 end StarkFieldGen
@@ -175,7 +191,8 @@ def main (args : List String) : IO UInt32 := do
     ("entries", .arr (irFiles.map fun (e, bytes) => entryJson e (Sha256.hexDigest bytes)).toArray)]
   let manifest := Lean.Json.mkObj (if config.isEmpty then fields
     else fields ++ [("babyBearConstants", babyBearConstants), ("babyBearExtensions", babyBearExtensions),
-      ("koalaBearConstants", koalaBearConstants), ("koalaBearExtensions", koalaBearExtensions)])
+      ("koalaBearConstants", koalaBearConstants), ("koalaBearExtensions", koalaBearExtensions),
+      ("mersenne31Constants", mersenne31Constants)])
   let outDir : System.FilePath := outDir
   IO.FS.createDirAll (outDir / "ir")
   for (e, bytes) in irFiles do
