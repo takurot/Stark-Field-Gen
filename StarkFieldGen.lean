@@ -7,6 +7,9 @@ import StarkFieldGen.Field.Monty
 import StarkFieldGen.Field.PowMod
 import StarkFieldGen.Field.BabyBear
 import StarkFieldGen.Ops.MontyMul
+import StarkFieldGen.Ops.MontyScalar
+import StarkFieldGen.Ops.MontyConvert
+import StarkFieldGen.Ops.MontyPower
 import StarkFieldGen.Cert.Spec
 import StarkFieldGen.Cert.VerifiedOp
 import StarkFieldGen.Cert.Json
