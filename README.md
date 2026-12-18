@@ -44,6 +44,20 @@ invalid record triggers verification. It accepts `--allow-unverified` to emit th
 with an explicit warning if verification fails. Use `validate-config --config <path>`
 to check settings without invoking Lean.
 
+Audit an existing generated crate from a clean checkout at the generator revision
+you trust. Pass the original configuration and, for native packing, the same
+trusted conformance records used for generation.
+
+```sh
+cargo run --locked -- generate --config examples/babybear-fallback.toml --out target/babybear-audit
+cargo run --locked -- audit --crate target/babybear-audit \
+  --config examples/babybear-fallback.toml --generator-rev "$TRUSTED_GENERATOR_REV"
+```
+
+Audit rebuilds the proofs, compares the candidate with the regenerated crate,
+and runs locked Cargo tests in an isolated copy of the regenerated crate. A
+file mismatch, symbolic or hard link, or special file returns exit status 3.
+
 The generated crate is `no_std` with an MSRV of Rust 1.99. For the RISC-V guest
 build, leave the optional `plonky3` feature disabled. That feature requires
 `alloc` and needs atomics through `tracing-core`.

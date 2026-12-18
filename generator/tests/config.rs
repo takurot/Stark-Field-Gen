@@ -127,6 +127,11 @@ fn configured_generation_requires_verification_or_an_explicit_override() {
     assert_eq!(provenance["verification_status"], "unverified");
     assert_eq!(provenance["config"], scalar);
     assert!(provenance["ir_manifest"].is_null());
+    assert!(provenance["proofs"].is_null());
+    assert!(provenance["lean"].is_null());
+    assert!(provenance["files"].get("PROVENANCE.json").is_none());
+    assert_eq!(provenance["p3_field_version"], "0.8.0");
+    assert_eq!(provenance["rust_version"], "1.99");
     for path in ["Cargo.toml", "Cargo.lock"] {
         let cargo = fs::read_to_string(out.join(path)).unwrap();
         assert!(cargo.contains("name = \"custom-babybear\"\nversion = \"1.2.3-rc.1\""));

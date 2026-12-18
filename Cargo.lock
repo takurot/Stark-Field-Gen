@@ -261,6 +261,7 @@ version = "0.0.0"
 dependencies = [
  "getrandom",
  "hmac",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

@@ -1,5 +1,8 @@
 #[cfg(unix)]
+mod audit;
+#[cfg(unix)]
 mod cache;
+mod provenance;
 mod verify;
 
 use std::fs;
@@ -21,6 +24,7 @@ use verify::Error;
 const USAGE: &str = "usage: stark-field-gen validate-config --config <path>\n\
                      stark-field-gen verify --config <path>\n\
                      stark-field-gen generate --config <path> --out <dir> [--allow-unverified] [--conformance-dir <dir>]\n\
+                     stark-field-gen audit --crate <dir> --config <path> --generator-rev <rev> [--conformance-dir <dir>]\n\
                      stark-field-gen print-poc --manifest <dir> --repo <path> --rev <rev> \
                      --out <dir> [--name <crate-name>]\n\
                      Phase 0 trusts the manifest's provenance: it does not check that the \
@@ -87,6 +91,10 @@ fn main() -> ExitCode {
         ["validate-config", rest @ ..] => Some(validate_or_verify(rest, false)),
         ["verify", rest @ ..] => Some(validate_or_verify(rest, true)),
         ["generate", rest @ ..] => Some(generate_configured(rest)),
+        #[cfg(unix)]
+        ["audit", rest @ ..] => Some(audit::run(rest)),
+        #[cfg(not(unix))]
+        ["audit", ..] => Some(Err(Error::environment("audit requires a Unix host"))),
         _ => None,
     };
     if let Some(result) = configured {
@@ -217,32 +225,54 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
         read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
     verify::require_babybear(&config)?;
 
-    let (revision, manifest, ops, constants, extensions) =
-        match verify::run(input.as_bytes(), false) {
-            Ok(verified) => (
-                Some(verified.revision),
-                Some(verified.manifest),
-                verified.ops,
-                Some(verified.constants),
-                verified.extensions,
-            ),
-            Err(error) if allow_unverified => {
-                eprintln!(
-                    "warning: generating unverified output after {}",
-                    error.message
-                );
-                (
-                    None,
-                    None,
-                    vec![bundled_babybear_mul().map_err(Error::verification)?],
-                    None,
-                    Vec::new(),
-                )
-            }
-            Err(error) => return Err(error),
-        };
+    let verified = verify::run(input.as_bytes(), false);
+    write_configured(
+        &input,
+        &config,
+        conformance_dir.map(Path::new),
+        out,
+        verified,
+        allow_unverified,
+    )
+}
+
+fn write_configured(
+    input: &str,
+    config: &Config,
+    conformance_dir: Option<&Path>,
+    out: &Path,
+    verified: Result<verify::Verified, Error>,
+    allow_unverified: bool,
+) -> Result<(), Error> {
+    let (revision, manifest, ops, constants, extensions, audit, lean_inputs) = match verified {
+        Ok(verified) => (
+            Some(verified.revision),
+            Some(verified.manifest),
+            verified.ops,
+            Some(verified.constants),
+            verified.extensions,
+            Some(verified.audit),
+            Some(verified.lean_inputs),
+        ),
+        Err(error) if allow_unverified => {
+            eprintln!(
+                "warning: generating unverified output after {}",
+                error.message
+            );
+            (
+                None,
+                None,
+                vec![bundled_babybear_mul().map_err(Error::verification)?],
+                None,
+                Vec::new(),
+                None,
+                None,
+            )
+        }
+        Err(error) => return Err(error),
+    };
     let approved = match (conformance_dir, revision.as_deref()) {
-        (Some(dir), Some(rev)) => approved_packing(&config, Path::new(dir), rev, &ops),
+        (Some(dir), Some(rev)) => approved_packing(config, dir, rev, &ops),
         _ => Vec::new(),
     };
     let mut files = print_package(
@@ -303,12 +333,33 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
             ));
         }
     }
+    let compatibility =
+        provenance::compatibility(manifest.is_some(), config.integrations.plonky3_compat);
+    if !compatibility.is_empty() {
+        readme.push_str(concat!(
+            "\n## Plonky3 compatibility\n\n",
+            "This preset supports trait compatibility, type substitution, and wire compatibility ",
+            "with Plonky3 0.8.0 BabyBear. The included tests check the enabled backends and ",
+            "the serialization and raw byte formats.\n",
+        ));
+    }
     files.push(("README.md", readme));
     let file_hashes = files
         .iter()
         .map(|(name, contents)| (*name, hex_digest(contents.as_bytes())))
         .collect::<std::collections::BTreeMap<_, _>>();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let (rust_version, p3_field_version) =
+        provenance::package_versions(&files).map_err(Error::environment)?;
     let provenance = serde_json::json!({
+        "schema_version": 1,
+        "generator_version": env!("CARGO_PKG_VERSION"),
+        "lean": lean_inputs,
+        "proofs": audit,
+        "tcb": provenance::compiler(&repo),
+        "rust_version": rust_version,
+        "p3_field_version": p3_field_version,
+        "compatibility": compatibility,
         "verification_status": if manifest.is_some() { "verified" } else { "unverified" },
         "generator_revision": revision,
         "config": input,
