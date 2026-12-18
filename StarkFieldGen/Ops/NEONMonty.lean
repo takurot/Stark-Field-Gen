@@ -6,9 +6,11 @@ open IR.NEON
 
 private def splat (n : Nat) : Lanes := vdupq_n_u32 (UInt32.ofNat n)
 
-def add (p : Nat) (a b : Lanes) : Lanes :=
-  let t := vaddq_u32 a b
+def reduceWord (p : Nat) (t : Lanes) : Lanes :=
   vminq_u32 t (vsubq_u32 t (splat p))
+
+def add (p : Nat) (a b : Lanes) : Lanes :=
+  reduceWord p (vaddq_u32 a b)
 
 def sub (p : Nat) (a b : Lanes) : Lanes :=
   let t := vsubq_u32 a b
@@ -38,29 +40,30 @@ private theorem unsignedMin (x y : UInt32) : (min x y).toNat = min x.toNat y.toN
   · have hnat : ¬x.toNat ≤ y.toNat := fun hn => h (UInt32.le_iff_toNat_le.mpr hn)
     rw [ite_eq_right h, Nat.min_eq_right (by omega)]
 
+theorem reduceWord_lane {p : Nat} (hp : p < 2 ^ 31) (t : Lanes) (i : Fin 4) :
+    (reduceWord p t i).toNat = if (t i).toNat < p then (t i).toNat else (t i).toNat - p := by
+  let x := t i
+  let prime := UInt32.ofNat p
+  have hx : x.toNat < 2 ^ 32 := x.toBitVec.isLt
+  have hprime : prime.toNat = p :=
+    UInt32.toNat_ofNat_of_lt' (show p < 2 ^ 32 by omega)
+  change (min x (x - prime)).toNat = _
+  rw [unsignedMin, UInt32.toNat_sub, hprime]
+  by_cases h : x.toNat < p
+  · rw [ite_eq_left h, Nat.mod_eq_of_lt (show 2 ^ 32 - p + x.toNat < 2 ^ 32 by omega)]
+    exact Nat.min_eq_left (by omega)
+  · rw [ite_eq_right h, show 2 ^ 32 - p + x.toNat = (x.toNat - p) + 2 ^ 32 by omega,
+      Nat.add_mod_right, Nat.mod_eq_of_lt (show x.toNat - p < 2 ^ 32 by omega)]
+    exact Nat.min_eq_right (by omega)
+
 theorem add_lane {p : Nat} {a b : Lanes} (i : Fin 4)
     (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) (hb : (b i).toNat ≤ p) :
     (add p a b i).toNat =
       if (a i).toNat + (b i).toNat < p then (a i).toNat + (b i).toNat
       else (a i).toNat + (b i).toNat - p := by
-  let x := a i
-  let y := b i
-  let prime := UInt32.ofNat p
-  change x.toNat ≤ p at ha
-  change y.toNat ≤ p at hb
-  have hprime : prime.toNat = p := by
-    rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-  have hsum : (x + y).toNat = x.toNat + y.toNat :=
-    by rw [UInt32.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  change (min (x + y) (x + y - prime)).toNat = _
-  rw [unsignedMin, UInt32.toNat_sub, hsum, hprime]
-  by_cases h : x.toNat + y.toNat < p
-  · rw [ite_eq_left h, Nat.mod_eq_of_lt (show 2 ^ 32 - p + (x.toNat + y.toNat) < 2 ^ 32 by omega)]
-    exact Nat.min_eq_left (by omega)
-  · rw [ite_eq_right h, show 2 ^ 32 - p + (x.toNat + y.toNat) =
-        (x.toNat + y.toNat - p) + 2 ^ 32 by omega, Nat.add_mod_right,
-      Nat.mod_eq_of_lt (show x.toNat + y.toNat - p < 2 ^ 32 by omega)]
-    exact Nat.min_eq_right (by omega)
+  rw [add, reduceWord_lane hp]
+  simp only [vaddq_u32, UInt32.toNat_add,
+    Nat.mod_eq_of_lt (show (a i).toNat + (b i).toNat < 2 ^ 32 by omega)]
 
 theorem sub_lane {p : Nat} {a b : Lanes} (i : Fin 4)
     (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) (hb : (b i).toNat ≤ p) :
