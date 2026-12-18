@@ -197,7 +197,8 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
       let theorems := decls.filter fun name => match env.find? name with
         | some (.thmInfo _) => true
         | _ => false
-      let names := (theorems ++ certs).qsort fun x y => x.toString < y.toString
+      let unique := (theorems ++ certs).foldl (init := ({} : NameSet)) (·.insert ·)
+      let names := unique.toList.toArray.qsort fun x y => x.toString < y.toString
       let report : StateM (NameMap NameSet) (Array Json) := names.mapM fun decl => do
         let axioms := (← axiomsOf env decl).toList.map Name.toString |>.mergeSort
         return Json.mkObj [("declaration", toJson decl.toString), ("axioms", toJson axioms)]
