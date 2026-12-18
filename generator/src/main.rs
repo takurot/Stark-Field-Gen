@@ -295,6 +295,26 @@ fn write_configured(
             "#![forbid(unsafe_code)]",
             "#![deny(unsafe_op_in_unsafe_fn)]",
         );
+        if config.package.edition == "2015" {
+            lib.push_str(
+                r#"
+#[cfg(feature = "plonky3")]
+extern crate num_bigint;
+#[cfg(feature = "plonky3")]
+extern crate p3_field;
+#[cfg(test)]
+extern crate proptest;
+#[cfg(all(test, feature = "plonky3"))]
+extern crate bincode;
+#[cfg(all(test, feature = "plonky3"))]
+extern crate p3_baby_bear;
+#[cfg(all(test, feature = "plonky3"))]
+extern crate p3_field_testing;
+#[cfg(all(test, feature = "plonky3"))]
+extern crate serde_json;
+"#,
+            );
+        }
         lib.push_str("\npub mod packing;\n\n");
         lib.push_str(&print_babybear_constants(&constants));
         files.push(("src/constants_tests.rs", CONSTANT_TESTS.into()));
