@@ -1,4 +1,18 @@
+use core::fmt;
+
 use super::Mersenne31;
+
+impl fmt::Display for Mersenne31 {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.as_canonical_u32().fmt(formatter)
+    }
+}
+
+impl fmt::Debug for Mersenne31 {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
+    }
+}
 
 #[cfg(feature = "serde")]
 impl serde::Serialize for Mersenne31 {

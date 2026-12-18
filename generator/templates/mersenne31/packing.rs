@@ -22,7 +22,7 @@ mod plonky3_tests;
 mod traits;
 
 /// A Mersenne31 element stored in a 31-bit word. Both 0 and the modulus represent zero.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
 #[repr(transparent)]
 pub struct Mersenne31(u32);
 

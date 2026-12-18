@@ -614,12 +614,14 @@ pub fn print_mersenne_packing(
         files.push((
             "src/plonky3_packed.rs",
             include_str!("../templates/babybear/plonky3_packed.rs")
-                .replace("BabyBear", "Mersenne31"),
+                .replace("BabyBear", "Mersenne31")
+                .replace(", PackedValue,", ","),
         ));
         files.push((
             "src/plonky3_packed_extensions.rs",
             include_str!("../templates/babybear/plonky3_packed_extensions.rs")
-                .replace("BabyBear", "Mersenne31"),
+                .replace("BabyBear", "Mersenne31")
+                .replace(", PackedValue,", ","),
         ));
         files.push(("build.rs", build));
         files.push(("src/packed_ops.rs", backend::PACKED_OPS.into()));
