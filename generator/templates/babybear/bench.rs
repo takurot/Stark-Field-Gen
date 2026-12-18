@@ -1,16 +1,16 @@
 extern crate r#__sfg_package as generated;
 extern crate criterion;
 extern crate p3_baby_bear;
-extern crate p3_dft;
+// __sfg_ntt_extern
 extern crate p3_field;
 
 use std::{hint::black_box, time::Duration};
 
-use criterion::{BatchSize, Criterion, Throughput};
+use criterion::{Criterion, Throughput};
 use generated::packing::{BabyBear as Generated, BACKEND_ID};
 use p3_baby_bear::BabyBear as Upstream;
-use p3_dft::{Radix2Dit, TwoAdicSubgroupDft};
-use p3_field::{Field, PackedValue, PrimeCharacteristicRing, PrimeField32, TwoAdicField};
+// __sfg_ntt_imports
+use p3_field::{Field, PackedValue, PrimeCharacteristicRing};
 
 const ARITHMETIC_ELEMENTS: usize = 1024;
 const KERNEL_ELEMENTS: usize = 4096;
@@ -54,7 +54,7 @@ fn elementwise<P: PrimeCharacteristicRing + Copy>(
     });
 }
 
-fn compare<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
+fn compare<F: Field>(criterion: &mut Criterion, name: &str) {
     let left = CacheAligned(inputs::<F>(17));
     let right = CacheAligned(inputs::<F>(23));
     let mut output = CacheAligned([F::ZERO; ARITHMETIC_ELEMENTS]);
@@ -104,17 +104,9 @@ fn compare<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
     });
     group.finish();
 
-    let dft = Radix2Dit::<F>::default();
-    let mut group = criterion.benchmark_group("ntt");
-    group.throughput(Throughput::Elements(KERNEL_ELEMENTS as u64));
-    group.bench_function(name, |bencher| {
-        bencher.iter_batched(
-            || left.0.to_vec(),
-            |values| dft.dft(values),
-            BatchSize::LargeInput,
-        );
-    });
 }
+
+// __sfg_ntt_impl
 
 fn main() {
     let generated_width = <Generated as Field>::Packing::WIDTH;
@@ -132,18 +124,7 @@ fn main() {
     assert_eq!(BACKEND_ID, expected);
     assert_eq!(upstream_backend, expected);
     assert_eq!(generated_width, upstream_width);
-    assert_eq!(
-        Radix2Dit::<Generated>::default()
-            .dft(inputs::<Generated>(17).to_vec())
-            .iter()
-            .map(PrimeField32::as_canonical_u32)
-            .collect::<Vec<_>>(),
-        Radix2Dit::<Upstream>::default()
-            .dft(inputs::<Upstream>(17).to_vec())
-            .iter()
-            .map(PrimeField32::as_canonical_u32)
-            .collect::<Vec<_>>()
-    );
+    // __sfg_ntt_validate
     println!("SFG_BENCH_METADATA generated={BACKEND_ID}/{generated_width} upstream={upstream_backend}/{upstream_width} arithmetic_elements={ARITHMETIC_ELEMENTS} kernel_elements={KERNEL_ELEMENTS} samples={SAMPLES}");
 
     let mut criterion = Criterion::default()
@@ -153,6 +134,8 @@ fn main() {
         .without_plots()
         .configure_from_args();
     compare::<Generated>(&mut criterion, "generated");
+    // __sfg_generated_ntt
     compare::<Upstream>(&mut criterion, "upstream");
+    // __sfg_upstream_ntt
     criterion.final_summary();
 }
