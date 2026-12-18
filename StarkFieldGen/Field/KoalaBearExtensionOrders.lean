@@ -4,10 +4,12 @@ import StarkFieldGen.Field.KoalaBearExtension
 
 namespace StarkFieldGen.KoalaBear
 
-open BinomialPowers ExtensionFactors StarkFieldGen.ExtensionFactors
+open BinomialPowers StarkFieldGen.KoalaBear.ExtensionFactors
+open StarkFieldGen.ExtensionFactors (generator_order_from_factors)
 
 private theorem eval_single_one {d w : ℕ} (hd : 0 < d) : eval (w := w) (single ⟨0, hd⟩ 1) = 1 := by
-  rw [eval_single]
+  change Binomial.Powers.eval (p := p) (w := w) (single ⟨0, hd⟩ 1) = 1
+  rw [Binomial.Powers.eval_single]
   simp [Binomial.twoAdicTerm]
 
 private theorem power_ne_one {d w exp : ℕ} (hd : 0 < d) {x : BinomialField d w}

@@ -18,7 +18,7 @@ private theorem expLoop_correct :
       expLoop fuel a e ∈ V ∧ interp (expLoop fuel a e) = interp a ^ e
   | 0, a, e, _, he => by
     have hz : e = 0 := by simpa using he
-    exact ⟨by decide, by simp [expLoop, ONE, hz, interp_eq_cast]⟩
+    exact ⟨(by decide : ONE ∈ V), by simp [expLoop, ONE, hz, interp_eq_cast]⟩
   | fuel + 1, a, e, ha, he => by
     have ⟨hb, hs⟩ := mul_correct ha ha
     have he' : e / 2 < 2 ^ fuel := by rw [pow_succ] at he; omega
@@ -57,7 +57,7 @@ theorem tryInverse_correct {a c : ℕ} (ha : a ∈ V) (hc : tryInverse a = some 
     rw [hc] at this
     contradiction
   have hcanon := mt (canonical_eq_zero ha).1 hn
-  simp only [tryInverse, hcanon, if_false, Option.some.injEq] at hc
+  simp only [tryInverse, hcanon, ite_false, Option.some.injEq] at hc
   obtain ⟨hv, hi⟩ := expLoop_correct 64 a (p - 2) ha (by decide)
   rw [← hc]
   refine ⟨hv, (mul_eq_one_iff_eq_inv₀ hn).1 ?_⟩
