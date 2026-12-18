@@ -125,7 +125,7 @@ theorem halve_equivalent (a : Lanes32) (i : Fin 8) (ha : (a i).toNat ∈ V) :
   rw [halve, halve_lane i (by decide) (le_modulus ha)]
   have heq : (a i).toNat / 2 + (if (a i).toNat % 2 = 0 then 0 else (p + 1) / 2) = Mersenne31.halve (a i).toNat := by
     have h : (a i).toNat % 2 = 0 ∨ (a i).toNat % 2 = 1 := by omega
-    rcases h with h | h <;> simp [Mersenne31.halve, h, p, radix] <;> omega
+    rcases h with h | h <;> simp [Mersenne31.halve, h, p, radix]
   rw [heq]
   exact equiv_self (halve_correct ha).1
 
@@ -134,7 +134,8 @@ end AVX2
 namespace NEON
 
 open IR.NEON
-open Monty.NEON (add_lane sub_lane neg_lane halve_lane signedOfCanonical doublingHighNoSaturation)
+open Monty.NEON (add_lane sub_lane neg_lane halve_lane signedOfCanonical
+  doublingHighNoSaturation reduceWord reduceWord_lane)
 
 def add := Monty.NEON.add p
 def sub := Monty.NEON.sub p
@@ -142,19 +143,12 @@ def neg := Monty.NEON.neg p
 def halve := Monty.NEON.halve p
 
 def mul (a b : Lanes) : Lanes :=
-  let low := vandq_u32 (vmulq_s32 a b) (vdupq_n_u32 (UInt32.ofNat p))
   let high := vqdmulhq_s32 a b
-  add low high
+  let product := vmulq_s32 a b
+  let folded := vmlsq_u32 product high (vdupq_n_u32 (UInt32.ofNat p))
+  reduceWord p folded
 
 def square (a : Lanes) : Lanes := mul a a
-
-private theorem low_lane (a b : Lanes) (i : Fin 4) :
-    (vandq_u32 (vmulq_s32 a b) (vdupq_n_u32 (UInt32.ofNat p)) i).toNat =
-      ((a i).toNat * (b i).toNat) % radix := by
-  simp only [vandq_u32, vmulq_s32, vdupq_n_u32, UInt32.toNat_and,
-    UInt32.toNat_mul, show (UInt32.ofNat p).toNat = 2 ^ 31 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_mod_of_dvd _ (by decide)
 
 private theorem high_lane (a b : Lanes) (i : Fin 4)
     (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
@@ -173,15 +167,33 @@ private theorem high_lane (a b : Lanes) (i : Fin 4)
   rw [Int.emod_eq_of_lt (Int.natCast_nonneg _) hlim, Int.toNat_natCast,
     UInt32.toNat_ofNat_of_lt' (hhi.trans_lt (by decide))]
 
+private theorem fold_lane (a b : Lanes) (i : Fin 4)
+    (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
+    let x := (a i).toNat * (b i).toNat
+    (vmlsq_u32 (vmulq_s32 a b) (vqdmulhq_s32 a b) (vdupq_n_u32 (UInt32.ofNat p)) i).toNat =
+      x % radix + x / radix := by
+  let x := (a i).toNat * (b i).toNat
+  let high := x / radix
+  let folded := x % radix + high
+  have hsplit : x = folded + high * p := by
+    have h := Nat.mod_add_div x radix
+    change x % radix + radix * high = x at h
+    rw [show radix = 1 + p by decide, Nat.add_mul, one_mul, ← Nat.add_assoc, Nat.mul_comm p] at h
+    exact h.symm
+  have hhigh : vqdmulhq_s32 a b i = UInt32.ofNat high := by
+    simpa only [UInt32.ofNat_toNat] using congrArg UInt32.ofNat (high_lane a b i ha hb)
+  have hproduct : vmulq_s32 a b i = UInt32.ofNat x := by
+    simp [vmulq_s32, x, UInt32.ofNat_mul]
+  have hword := congrArg UInt32.ofNat hsplit
+  rw [UInt32.ofNat_add] at hword
+  change (vmulq_s32 a b i - vqdmulhq_s32 a b i * UInt32.ofNat p).toNat = folded
+  rw [hhigh, hproduct, ← UInt32.ofNat_mul, hword, UInt32.add_sub_cancel]
+  exact UInt32.toNat_ofNat_of_lt' ((mul_fold_fits_u32 ha hb).trans_lt (by decide))
+
 private theorem mul_lane (a b : Lanes) (i : Fin 4)
     (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
     (mul a b i).toNat = Mersenne31.mul (a i).toNat (b i).toNat := by
-  have hlo : ((a i).toNat * (b i).toNat) % radix ≤ p :=
-    Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
-  have hhi : ((a i).toNat * (b i).toNat) / radix ≤ p :=
-    (Nat.div_le_div_right (Nat.mul_le_mul (le_modulus ha) (le_modulus hb))).trans (by decide)
-  rw [mul, add, add_lane i (by decide) (by rwa [low_lane]) (by rwa [high_lane a b i ha hb]),
-    low_lane, high_lane a b i ha hb]
+  rw [mul, reduceWord_lane (by decide), fold_lane a b i ha hb]
   exact reduce_add
 
 theorem add_equivalent (a b : Lanes) (i : Fin 4)

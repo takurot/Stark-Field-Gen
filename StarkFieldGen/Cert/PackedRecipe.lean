@@ -41,7 +41,7 @@ def PackedRecipeKind.mersenneAvx2Instructions : PackedRecipeKind → List String
   | kind => kind.avx2Instructions
 
 def PackedRecipeKind.mersenneNeonInstructions : PackedRecipeKind → List String
-  | .mul | .square => ["vaddq_u32", "vandq_u32", "vdupq_n_u32", "vminq_u32",
+  | .mul | .square => ["vdupq_n_u32", "vminq_u32", "vmlsq_u32",
       "vmulq_s32", "vqdmulhq_s32", "vsubq_u32"]
   | kind => kind.neonInstructions
 
