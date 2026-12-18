@@ -90,3 +90,6 @@ fn interleave_impl(a: __m256i, b: __m256i, block: usize) -> (__m256i, __m256i) {
 include!("packed_ops.rs");
 
 include!("packed_tests.rs");
+
+#[cfg(feature = "plonky3")]
+include!("plonky3_packed.rs");

@@ -379,14 +379,16 @@ pub fn print_package(
     let koala_bear = collated
         .first()
         .is_some_and(|op| op.required.modulus == KOALABEAR_MODULUS);
-    let cargo_toml = if koala_bear {
+    let cargo_toml = if mersenne31 {
+        BABYBEAR_TOML.replace("p3-baby-bear =", "p3-mersenne-31 =")
+    } else if koala_bear {
         BABYBEAR_TOML.replace("p3-baby-bear =", "p3-koala-bear =")
     } else {
         BABYBEAR_TOML.to_owned()
     };
     let cargo_toml = package_metadata(&cargo_toml, name, version)
         .replace("edition = \"2021\"", &format!("edition = \"{edition}\""));
-    let cargo_lock = lockfile(name, version, koala_bear);
+    let cargo_lock = lockfile(name, version, koala_bear, mersenne31);
     vec![
         ("Cargo.toml", cargo_toml),
         ("Cargo.lock", cargo_lock),
@@ -428,8 +430,24 @@ fn package_metadata(template: &str, name: &str, version: &str) -> String {
     )
 }
 
-fn lockfile(name: &str, version: &str, koala_bear: bool) -> String {
-    let template = if koala_bear {
+fn lockfile(name: &str, version: &str, koala_bear: bool, mersenne31: bool) -> String {
+    let template = if mersenne31 {
+        BABYBEAR_LOCK
+            .split("\n[[package]]\n")
+            .filter_map(|section| {
+                if section.starts_with("name = \"p3-baby-bear\"\n") {
+                    return None;
+                }
+                if section.starts_with("name = \"p3-monty-31\"\n") {
+                    return Some(
+                        include_str!("../templates/mersenne31/lock-entry.toml").to_owned(),
+                    );
+                }
+                Some(section.replace(" \"p3-baby-bear\",\n", " \"p3-mersenne-31\",\n"))
+            })
+            .collect::<Vec<_>>()
+            .join("\n[[package]]\n")
+    } else if koala_bear {
         BABYBEAR_LOCK
             .replace("p3-baby-bear", "p3-koala-bear")
             .replace(
@@ -548,6 +566,7 @@ pub fn print_packing(
 pub fn print_mersenne_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
+    extensions: &[BinomialExtension],
 ) -> Vec<(&'static str, String)> {
     let (selection, build) = backend::print_selection(backends);
     let mut files = vec![
@@ -560,7 +579,48 @@ pub fn print_mersenne_packing(
             selection.replace("= BabyBear;", "= Mersenne31;"),
         ),
     ];
+    let scalar = include_str!("../templates/babybear/plonky3.rs")
+        .split_once("\nimpl TwoAdicField")
+        .expect("the Montgomery adapter has a two-adic implementation")
+        .0
+        .replace("    TwoAdicField,\n", "")
+        .replace("BabyBear", "Mersenne31")
+        .replace("u64::from(self.0)", "crate::as_canonical_u64(self.0)")
+        .replace(
+            "fn to_unique_u32(&self) -> u32 {\n        self.0",
+            "fn to_unique_u32(&self) -> u32 {\n        crate::as_canonical_u32(self.0)",
+        );
+    files.extend([
+        ("src/plonky3.rs", scalar),
+        (
+            "src/traits.rs",
+            include_str!("../templates/mersenne31/traits.rs").into(),
+        ),
+        (
+            "src/plonky3_tests.rs",
+            include_str!("../templates/mersenne31/plonky3_tests.rs").into(),
+        ),
+        (
+            "src/plonky3_extension.rs",
+            include_str!("../templates/mersenne31/plonky3_extension.rs").into(),
+        ),
+        (
+            "src/plonky3_extension_tests.rs",
+            include_str!("../templates/mersenne31/plonky3_extension_tests.rs").into(),
+        ),
+        ("src/extension_data.rs", print_extension_data(extensions)),
+    ]);
     if let Some(build) = build {
+        files.push((
+            "src/plonky3_packed.rs",
+            include_str!("../templates/babybear/plonky3_packed.rs")
+                .replace("BabyBear", "Mersenne31"),
+        ));
+        files.push((
+            "src/plonky3_packed_extensions.rs",
+            include_str!("../templates/babybear/plonky3_packed_extensions.rs")
+                .replace("BabyBear", "Mersenne31"),
+        ));
         files.push(("build.rs", build));
         files.push(("src/packed_ops.rs", backend::PACKED_OPS.into()));
         files.push((
@@ -612,7 +672,7 @@ fn print_native_packing(
     files
 }
 
-pub fn print_extensions(extensions: &[BinomialExtension]) -> Vec<(&'static str, String)> {
+fn print_extension_data(extensions: &[BinomialExtension]) -> String {
     let mut data = String::new();
     for extension in extensions {
         let generator: Vec<_> = extension.generator.iter().map(|word| word.0).collect();
@@ -632,8 +692,12 @@ pub fn print_extensions(extensions: &[BinomialExtension]) -> Vec<(&'static str, 
         )
         .unwrap();
     }
+    data
+}
+
+pub fn print_extensions(extensions: &[BinomialExtension]) -> Vec<(&'static str, String)> {
     vec![
-        ("src/extension_data.rs", data),
+        ("src/extension_data.rs", print_extension_data(extensions)),
         (
             "src/plonky3_extension.rs",
             include_str!("../templates/babybear/plonky3_extension.rs").into(),

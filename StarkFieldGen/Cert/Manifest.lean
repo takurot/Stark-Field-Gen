@@ -4,6 +4,7 @@ import StarkFieldGen.Cert.Sha256
 import StarkFieldGen.Cert.Inputs
 import StarkFieldGen.Field.BabyBearExtensionData
 import StarkFieldGen.Field.KoalaBearExtensionData
+import StarkFieldGen.Field.Mersenne31Extension
 
 /-!
 # `lake exe manifest <outdir>`
@@ -172,6 +173,9 @@ def mersenne31Constants : Json := Json.mkObj [
     ("negOne", hexNat Mersenne31.NEG_ONE),
     ("generator", hexNat Mersenne31.GENERATOR)]
 
+def mersenne31Extensions : Json :=
+  .arr #[extensionJson id Mersenne31.cubicData]
+
 end Manifest
 
 end StarkFieldGen
@@ -203,7 +207,8 @@ def main (args : List String) : IO UInt32 := do
   let manifest := Lean.Json.mkObj (if config.isEmpty then fields
     else fields ++ [("babyBearConstants", babyBearConstants), ("babyBearExtensions", babyBearExtensions),
       ("koalaBearConstants", koalaBearConstants), ("koalaBearExtensions", koalaBearExtensions),
-      ("mersenne31Constants", mersenne31Constants)])
+      ("mersenne31Constants", mersenne31Constants),
+      ("mersenne31Extensions", mersenne31Extensions)])
   let outDir : System.FilePath := outDir
   IO.FS.createDirAll (outDir / "ir")
   for (e, bytes) in irFiles do
