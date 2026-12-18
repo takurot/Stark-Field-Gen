@@ -9,7 +9,7 @@ export Binomial.Powers (Words single)
 noncomputable abbrev eval := @Binomial.Powers.eval p
 abbrev checkedPower := @Binomial.Powers.checkedPower p
 abbrev eval_single := @Binomial.Powers.eval_single p
-abbrev eval_eq_coefficient := Binomial.Powers.eval_eq_coefficient (p := p) p_prime
+abbrev eval_eq_coefficient {d w : ℕ} := @Binomial.Powers.eval_eq_coefficient p d w p_prime
 
 end BinomialPowers
 
