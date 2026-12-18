@@ -35,8 +35,11 @@ revision=$(git rev-parse HEAD)
 hash() {
     shasum -a 256 "$1" | cut -d ' ' -f 1
 }
+runner_hash() {
+    shasum -a 256 "$runner" test/conformance/interleave.rs | shasum -a 256 | cut -d ' ' -f 1
+}
 model_sha=$(hash "$model")
-runner_sha=$(hash "$runner")
+runner_sha=$(runner_hash)
 vectors_source_sha=$(hash "$vectors")
 
 lake build "StarkFieldGen.IR.$module" >&2
@@ -52,7 +55,7 @@ if [[ ! "$cases" =~ ^[1-9][0-9]*$ ]] || (( cases != rows )); then
     printf 'Rust did not report checking all %s reference cases\n' "$backend" >&2
     exit 1
 fi
-if [[ "$model_sha" != "$(hash "$model")" || "$runner_sha" != "$(hash "$runner")" ||
+if [[ "$model_sha" != "$(hash "$model")" || "$runner_sha" != "$(runner_hash)" ||
     "$vectors_source_sha" != "$(hash "$vectors")" || "$revision" != "$(git rev-parse HEAD)" ]]; then
     printf '%s conformance inputs changed during the run\n' "$backend" >&2
     exit 1

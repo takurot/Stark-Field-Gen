@@ -35,4 +35,23 @@ def toLanes32 (a : Lanes64) : Lanes32 := fun i =>
 def toLanes64 (a : Lanes32) : Lanes64 := fun i =>
   ((a (odd i)).zeroExtend 64 <<< (32 : Nat)) ||| (a (even i)).zeroExtend 64
 
+-- Shifts by 32 within each 64-bit word, seen as pairs of 32-bit lanes.
+def srliEpi64By32 (a : Lanes32) : Lanes32 := fun i =>
+  if i.val % 2 = 0 then a (odd ⟨i.val / 2, by omega⟩) else 0
+
+def slliEpi64By32 (a : Lanes32) : Lanes32 := fun i =>
+  if i.val % 2 = 0 then 0 else a (even ⟨i.val / 2, by omega⟩)
+
+def unpackloEpi64 (a b : Lanes32) : Lanes32 := fun i =>
+  let j := Fin.ofNat 8 (4 * (i.val / 4) + i.val % 2)
+  if i.val % 4 < 2 then a j else b j
+
+def unpackhiEpi64 (a b : Lanes32) : Lanes32 := fun i =>
+  let j := Fin.ofNat 8 (4 * (i.val / 4) + 2 + i.val % 2)
+  if i.val % 4 < 2 then a j else b j
+
+-- Immediate 0x21 takes the upper half of a and the lower half of b.
+def permute2x128_21 (a b : Lanes32) : Lanes32 := fun i =>
+  if i.val < 4 then a (Fin.ofNat 8 (i.val + 4)) else b (Fin.ofNat 8 (i.val - 4))
+
 end StarkFieldGen.IR.AVX2
