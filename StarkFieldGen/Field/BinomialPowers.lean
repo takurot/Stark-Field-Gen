@@ -67,8 +67,9 @@ theorem eval_mul (hd : 0 < d) (a b : Words d) :
       AdjoinRoot.root (binomial p d w) ^ k.val)]
   simp only [eval_productTerm hd, Finset.mul_sum]
 
-theorem eval_eq_coefficient (hd : 0 < d) {a b : Words d}
+theorem eval_eq_coefficient (hp : p.Prime) (hd : 0 < d) {a b : Words d}
     (h : eval (p := p) (w := w) a = eval (p := p) (w := w) b) (i : Fin d) : (a.get i) % p = (b.get i) % p := by
+  let _ : Fact p.Prime := ⟨hp⟩
   let powers : PowerBasis (Base p) (BinomialField p d w) :=
     AdjoinRoot.powerBasis' (show (binomial p d w).Monic from monic_X_pow_sub_C (w : Base p) hd.ne')
   have hdim : powers.dim = d := natDegree_X_pow_sub_C
