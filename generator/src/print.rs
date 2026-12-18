@@ -103,8 +103,10 @@ fn print_mersenne_scalar(c: &Collated) -> String {
         "add" => {
             r#"#[inline]
 pub fn add(a: u32, b: u32) -> u32 {
-    let sum = a + b;
-    if sum >= MODULUS { sum - MODULUS } else { sum }
+    // Each input is at most MODULUS. Signed overflow means the sum is greater than MODULUS.
+    let (sum, overflow) = (a as i32).overflowing_add(b as i32);
+    let sum = sum as u32;
+    if overflow { sum.wrapping_sub(MODULUS) } else { sum }
 }
 "#
         }

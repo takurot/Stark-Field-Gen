@@ -8,6 +8,7 @@ avx2	mul_epi32	avx2
 avx2	mul_epu32	avx2
 avx2	permute2x128_21	avx2
 avx2	sign_epi32	avx2
+avx2	slli_epi64_31	avx2
 avx2	slli_epi64_32	avx2
 avx2	srli_epi32_1	avx2
 avx2	srli_epi64_31	avx2

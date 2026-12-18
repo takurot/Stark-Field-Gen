@@ -13,6 +13,7 @@ def signEpi32 (a b : Lanes32) : Lanes32 := fun i =>
 
 def srliEpi32 (count : Nat) (a : Lanes32) : Lanes32 := fun i => a i >>> count
 def srliEpi64 (count : Nat) (a : Lanes64) : Lanes64 := fun i => a i >>> count
+def slliEpi64 (count : Nat) (a : Lanes64) : Lanes64 := fun i => a i <<< count
 
 def even (i : Fin 4) : Fin 8 := ⟨2 * i.val, by omega⟩
 def odd (i : Fin 4) : Fin 8 := ⟨2 * i.val + 1, by omega⟩
