@@ -29,17 +29,32 @@ impl AuditReport {
         let audit: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
         let allowed = ["Classical.choice", "Quot.sound", "propext"];
         let mut names = BTreeSet::new();
-        if audit.version != 1
-            || audit.declarations.iter().any(|entry| {
-                entry.declaration.is_empty()
-                    || !names.insert(entry.declaration.as_str())
-                    || entry
-                        .axioms
-                        .iter()
-                        .any(|axiom| !allowed.contains(&axiom.as_str()))
-            })
-        {
-            return Err("invalid Lean audit report".into());
+        if audit.version != 1 {
+            return Err(format!(
+                "unsupported Lean audit report version {}",
+                audit.version
+            ));
+        }
+        for entry in &audit.declarations {
+            if entry.declaration.is_empty() {
+                return Err("Lean audit report contains an empty declaration".into());
+            }
+            if !names.insert(entry.declaration.as_str()) {
+                return Err(format!(
+                    "duplicate Lean audit declaration {:?}",
+                    entry.declaration
+                ));
+            }
+            if let Some(axiom) = entry
+                .axioms
+                .iter()
+                .find(|axiom| !allowed.contains(&axiom.as_str()))
+            {
+                return Err(format!(
+                    "Lean audit declaration {:?} reports unsupported axiom {:?}",
+                    entry.declaration, axiom
+                ));
+            }
         }
         if operations
             .iter()
