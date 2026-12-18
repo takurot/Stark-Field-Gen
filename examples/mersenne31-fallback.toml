@@ -1,0 +1,19 @@
+[package]
+name = "verified-mersenne31"
+version = "0.1.0"
+edition = "2021"
+
+[field]
+name = "Mersenne31"
+modulus = "0x7fffffff"
+representation = "non_canonical"
+
+[targets]
+architectures = ["fallback"]
+
+[integrations]
+plonky3_compat = false
+serde = false
+bytemuck = false
+rand = false
+generate_benches = false

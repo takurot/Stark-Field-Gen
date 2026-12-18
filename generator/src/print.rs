@@ -9,8 +9,8 @@ use crate::backend::{self, ApprovedBackend};
 use crate::config::Integrations;
 use crate::ir::{Hex, Op, Operand, Ty};
 use crate::manifest::{
-    BinomialExtension, Collated, CollatedCode, MontgomeryConstants, ScalarRecipeKind,
-    KOALABEAR_MODULUS,
+    BinomialExtension, Collated, CollatedCode, Mersenne31Constants, MontgomeryConstants,
+    ScalarRecipeKind, KOALABEAR_MODULUS, MERSENNE31_MODULUS,
 };
 
 /// The Rust expression for one instruction, from its printed operands.
@@ -52,6 +52,7 @@ pub fn print_fn(c: &Collated) -> String {
         CollatedCode::PackedRecipe(_) => {
             unreachable!("packed recipes use the architecture printer")
         }
+        CollatedCode::MersenneScalar => return print_mersenne_scalar(c),
         CollatedCode::ScalarRecipe(kind) => {
             return print_scalar_recipe(*kind, &c.entry.cert, &c.entry.ir_digest)
         }
@@ -94,6 +95,111 @@ pub fn print_fn(c: &Collated) -> String {
     }
     let results: Vec<String> = prog.outputs.iter().map(|r| format!("r{r}")).collect();
     out += &format!("    {}\n}}\n", tuple(&results));
+    out
+}
+
+fn print_mersenne_scalar(c: &Collated) -> String {
+    let body = match c.required.op {
+        "add" => {
+            r#"#[inline]
+pub fn add(a: u32, b: u32) -> u32 {
+    let sum = a + b;
+    if sum >= MODULUS { sum - MODULUS } else { sum }
+}
+"#
+        }
+        "sub" => {
+            r#"#[inline]
+pub fn sub(a: u32, b: u32) -> u32 {
+    if b <= a { a - b } else { a + MODULUS - b }
+}
+"#
+        }
+        "neg" => "#[inline]\npub fn neg(a: u32) -> u32 { MODULUS - a }\n",
+        "double" => "#[inline]\npub fn double(a: u32) -> u32 { add(a, a) }\n",
+        "mul" => {
+            r#"#[inline]
+pub fn mul(a: u32, b: u32) -> u32 {
+    let product = u64::from(a) * u64::from(b);
+    add((product as u32) & MODULUS, (product >> 31) as u32)
+}
+"#
+        }
+        "square" => "#[inline]\npub fn square(a: u32) -> u32 { mul(a, a) }\n",
+        "halve" => "#[inline]\npub fn halve(a: u32) -> u32 { a / 2 + (a % 2) * (1 << 30) }\n",
+        "as_canonical_u32" => {
+            r#"#[inline]
+pub fn as_canonical_u32(a: u32) -> u32 {
+    if a == MODULUS { 0 } else { a }
+}
+"#
+        }
+        "as_canonical_u64" => {
+            return print_scalar_recipe(
+                ScalarRecipeKind::AsCanonicalU64,
+                &c.entry.cert,
+                &c.entry.ir_digest,
+            )
+        }
+        "exp_u64" => {
+            return print_scalar_recipe(ScalarRecipeKind::ExpU64, &c.entry.cert, &c.entry.ir_digest)
+        }
+        "try_inverse" => {
+            r#"pub fn try_inverse(a: u32) -> Option<u32> {
+    if as_canonical_u32(a) == 0 { None } else { Some(exp_u64(a, u64::from(MODULUS) - 2)) }
+}
+
+pub fn inverse(a: u32) -> u32 {
+    try_inverse(a).expect("zero has no multiplicative inverse")
+}
+"#
+        }
+        "from_int" => {
+            r#"pub fn from_i128(value: i128) -> u32 {
+    value.rem_euclid(i128::from(MODULUS)) as u32
+}
+
+pub fn from_u128(value: u128) -> u32 {
+    (value % u128::from(MODULUS)) as u32
+}
+"#
+        }
+        "from_checked" => {
+            r#"pub fn from_i128_checked(value: i128) -> Option<u32> {
+    let half = i128::from(MODULUS / 2);
+    (-half..=half).contains(&value).then(|| from_i128(value))
+}
+
+pub fn from_u128_checked(value: u128) -> Option<u32> {
+    (value < u128::from(MODULUS)).then(|| from_u128(value))
+}
+"#
+        }
+        "from_unchecked" => {
+            r#"/// # Safety
+/// `value` must be in the inclusive range from `-MODULUS` to `MODULUS`.
+pub unsafe fn from_i128_unchecked(value: i128) -> u32 { from_i128(value) }
+
+/// # Safety
+/// `value` must be less than `MODULUS`.
+pub unsafe fn from_u128_unchecked(value: u128) -> u32 { from_u128(value) }
+"#
+        }
+        _ => unreachable!("the Mersenne31 scalar operation was checked by collation"),
+    };
+    let mut out = format!(
+        "/// Printed from `{}` (IR SHA-256 `{}`).\n{body}",
+        c.entry.cert, c.entry.ir_digest
+    );
+    let conversions = match c.required.op {
+        "from_int" => Some(ScalarRecipeKind::FromInt),
+        "from_checked" => Some(ScalarRecipeKind::FromChecked),
+        "from_unchecked" => Some(ScalarRecipeKind::FromUnchecked),
+        _ => None,
+    };
+    if let Some(kind) = conversions {
+        print_integer_methods(&mut out, kind, true);
+    }
     out
 }
 
@@ -160,14 +266,14 @@ fn print_scalar_recipe(kind: ScalarRecipeKind, cert: &str, digest: &str) -> Stri
         ScalarRecipeKind::FromInt
         | ScalarRecipeKind::FromChecked
         | ScalarRecipeKind::FromUnchecked => {
-            print_integer_methods(&mut out, kind);
+            print_integer_methods(&mut out, kind, false);
         }
         _ => {}
     }
     out
 }
 
-fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind) {
+fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind, mersenne31: bool) {
     for (ty, wide, small) in [
         ("i8", "i128", true),
         ("i16", "i128", true),
@@ -199,19 +305,31 @@ fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind) {
 }}"
                 )
             }
-            ScalarRecipeKind::FromUnchecked => format!(
-                concat!(
-                    "/// # Safety
+            ScalarRecipeKind::FromUnchecked => {
+                let safety = if mersenne31 && !small {
+                    if wide == "i128" {
+                        "The input must be between `-MODULUS` and `MODULUS`, inclusive."
+                    } else {
+                        "The input must be less than `MODULUS`."
+                    }
+                } else {
+                    "All values of this input type meet the input range."
+                };
+                format!(
+                    concat!(
+                        "/// # Safety
 ",
-                    "/// All values of `{ty}` meet the input range.
+                        "/// All values of `{ty}` meet the input range.
 ",
-                    "pub unsafe fn from_{ty}_unchecked(value: {ty}) -> u32 {{
+                        "pub unsafe fn from_{ty}_unchecked(value: {ty}) -> u32 {{
     {reduce}
 }}",
-                ),
-                ty = ty,
-                reduce = reduce
-            ),
+                    ),
+                    ty = ty,
+                    reduce = reduce,
+                    safety = safety,
+                )
+            }
             _ => unreachable!("integer recipe"),
         };
         writeln!(
@@ -255,6 +373,9 @@ pub fn print_package(
     rev: &str,
     collated: &[Collated],
 ) -> Vec<(&'static str, String)> {
+    let mersenne31 = collated
+        .first()
+        .is_some_and(|op| op.required.modulus == MERSENNE31_MODULUS);
     let koala_bear = collated
         .first()
         .is_some_and(|op| op.required.modulus == KOALABEAR_MODULUS);
@@ -270,7 +391,14 @@ pub fn print_package(
         ("Cargo.toml", cargo_toml),
         ("Cargo.lock", cargo_lock),
         ("src/lib.rs", print_lib(rev, collated)),
-        ("src/tests.rs", montgomery_mul_tests(koala_bear)),
+        (
+            "src/tests.rs",
+            if mersenne31 {
+                include_str!("../templates/mersenne31/tests.rs").to_owned()
+            } else {
+                montgomery_mul_tests(koala_bear)
+            },
+        ),
     ]
 }
 
@@ -496,5 +624,19 @@ pub fn print_montgomery_constants(constants: &MontgomeryConstants) -> String {
         out += &format!("    {:#x},\n", generator.0);
     }
     out += "];\n\n#[cfg(test)]\nmod constants_tests;\n";
+    out
+}
+
+pub fn print_mersenne_constants(constants: &Mersenne31Constants) -> String {
+    let mut out = String::new();
+    for (name, word) in [
+        ("ZERO", constants.zero),
+        ("ONE", constants.one),
+        ("TWO", constants.two),
+        ("NEG_ONE", constants.neg_one),
+        ("GENERATOR", constants.generator),
+    ] {
+        writeln!(out, "pub const {name}: u32 = {:#x};", word.0).unwrap();
+    }
     out
 }
