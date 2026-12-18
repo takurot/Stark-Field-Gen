@@ -106,8 +106,10 @@ partial def mismatches (env : Environment) (c : Name) :
   for d in refs info do
     mismatches env d
 
+/-- Read the kernel form of a list literal. Lean shares long literal tails with local lets. -/
 partial def listElems (e : Expr) : Option (List Expr) :=
-  if e.isAppOfArity ``List.nil 1 then some []
+  if let .letE _ _ value body _ := e then listElems (body.instantiate1 value)
+  else if e.isAppOfArity ``List.nil 1 then some []
   else if e.isAppOfArity ``List.cons 3 then (e.appFn!.appArg! :: ·) <$> listElems e.appArg!
   else none
 
@@ -169,9 +171,10 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
   let audited := (List.range env.header.moduleNames.size).filter fun i =>
     isAuditedModule env.header.moduleNames[i]!
   let decls := audited.toArray.flatMap (env.header.moduleData[·]!.constNames)
-  let (certs, registryViolations) := match registryCerts env registry with
+  let registryResult : Array Name × Array Violation := match registryCerts env registry with
     | .ok certs => (certs.toArray, #[])
     | .error msg => (#[], #[⟨"registry", registry, msg⟩])
+  let (certs, registryViolations) := registryResult
   let check : StateM (NameMap NameSet) (Array Violation) := do
     let declViolations ← axiomViolations "decl" env decls
     let certAxiomViolations ← axiomViolations "cert" env certs
@@ -182,7 +185,9 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
       csimpViolations env decls ++ certAxiomViolations ++
       certs.flatMap (walkViolations "cert" env ·) ++ registryWalk ++
       walkViolations "constants" env `StarkFieldGen.Manifest.babyBearConstants ++
-      walkViolations "extensions" env `StarkFieldGen.Manifest.babyBearExtensions
+      walkViolations "extensions" env `StarkFieldGen.Manifest.babyBearExtensions ++
+      walkViolations "constants" env `StarkFieldGen.Manifest.koalaBearConstants ++
+      walkViolations "extensions" env `StarkFieldGen.Manifest.koalaBearExtensions
   let violations := (check.run {}).1
   for v in violations do
     IO.eprintln s!"FAIL [{v.scope}] {v.decl}: {v.detail}"
@@ -193,7 +198,8 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
       let theorems := decls.filter fun name => match env.find? name with
         | some (.thmInfo _) => true
         | _ => false
-      let names := (theorems ++ certs).qsort fun x y => x.toString < y.toString
+      let unique := (theorems ++ certs).foldl (fun (seen : NameSet) name => seen.insert name) {}
+      let names := unique.toList.toArray.qsort fun x y => x.toString < y.toString
       let report : StateM (NameMap NameSet) (Array Json) := names.mapM fun decl => do
         let axioms := (← axiomsOf env decl).toList.map Name.toString |>.mergeSort
         return Json.mkObj [("declaration", toJson decl.toString), ("axioms", toJson axioms)]

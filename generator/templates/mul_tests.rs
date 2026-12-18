@@ -19,7 +19,7 @@ const fn pow_mod(base: u128, mut exp: u128) -> u128 {
 }
 
 // p is prime (proved in Lean), so R^(p-2) is R⁻¹ by Fermat's little theorem.
-const R_INV: u128 = pow_mod(R, P - 2);
+pub(super) const R_INV: u128 = pow_mod(R, P - 2);
 
 fn stored(x: u128) -> u32 {
     (x % P * R % P) as u32

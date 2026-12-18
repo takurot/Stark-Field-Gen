@@ -1,23 +1,11 @@
+import StarkFieldGen.Field.ExtensionData
 import StarkFieldGen.Field.BabyBearExtensionOrders
 
 namespace StarkFieldGen.BabyBear
 
 open BinomialPowers
 
-/-- Constants for a power basis, with proofs for the polynomial and stored generators. -/
-structure ExtensionData (degree w : ℕ) where
-  irreducible : Irreducible (binomial degree w)
-  dthRoot : ℕ
-  dthRoot_order : IsPrimitiveRoot (dthRoot : Base) degree
-  generator : Words degree
-  generator_order : orderOf (eval (w := w) generator) = p ^ degree - 1
-  highTwoAdic : List (ℕ × ℕ)
-  twoAdicity_exact :
-    2 ^ (twoAdicity + highTwoAdic.length) ∣ p ^ degree - 1 ∧
-      ¬2 ^ (twoAdicity + highTwoAdic.length + 1) ∣ p ^ degree - 1
-  highTwoAdic_order : ∀ i : Fin highTwoAdic.length,
-    let (c, e) := highTwoAdic.get i
-    orderOf (twoAdicTerm degree w c e) = 2 ^ (twoAdicity + i.val + 1)
+abbrev ExtensionData := Binomial.ExtensionData p twoAdicity
 
 def degreeFourData : ExtensionData 4 11 where
   irreducible := irreducible_binomial_four

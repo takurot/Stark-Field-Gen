@@ -9,7 +9,8 @@ use crate::backend::{self, ApprovedBackend};
 use crate::config::Integrations;
 use crate::ir::{Hex, Op, Operand, Ty};
 use crate::manifest::{
-    BabyBearConstants, BabyBearExtension, Collated, CollatedCode, ScalarRecipeKind,
+    BinomialExtension, Collated, CollatedCode, MontgomeryConstants, ScalarRecipeKind,
+    KOALABEAR_MODULUS,
 };
 
 /// The Rust expression for one instruction, from its printed operands.
@@ -254,15 +255,39 @@ pub fn print_package(
     rev: &str,
     collated: &[Collated],
 ) -> Vec<(&'static str, String)> {
-    let cargo_toml = package_metadata(BABYBEAR_TOML, name, version)
+    let koala_bear = collated
+        .first()
+        .is_some_and(|op| op.required.modulus == KOALABEAR_MODULUS);
+    let cargo_toml = if koala_bear {
+        BABYBEAR_TOML.replace("p3-baby-bear =", "p3-koala-bear =")
+    } else {
+        BABYBEAR_TOML.to_owned()
+    };
+    let cargo_toml = package_metadata(&cargo_toml, name, version)
         .replace("edition = \"2021\"", &format!("edition = \"{edition}\""));
-    let cargo_lock = lockfile(name, version);
+    let cargo_lock = lockfile(name, version, koala_bear);
     vec![
         ("Cargo.toml", cargo_toml),
         ("Cargo.lock", cargo_lock),
         ("src/lib.rs", print_lib(rev, collated)),
-        ("src/tests.rs", MUL_TESTS.to_string()),
+        ("src/tests.rs", montgomery_mul_tests(koala_bear)),
     ]
+}
+
+fn montgomery_mul_tests(koala_bear: bool) -> String {
+    if !koala_bear {
+        return MUL_TESTS.to_owned();
+    }
+    let start = MUL_TESTS
+        .find("    let vectors:")
+        .expect("fixed vector table");
+    let end = MUL_TESTS
+        .find("    for (a, b, expected)")
+        .expect("fixed vector check");
+    let mut tests = MUL_TESTS[..start].replace("0xffffffe is R mod p", "0x1fffffe is R mod p");
+    tests.push_str(include_str!("../templates/koalabear_mul_vectors.rs"));
+    tests.push_str(&MUL_TESTS[end..]);
+    tests
 }
 
 const BABYBEAR_TOML: &str = include_str!("../templates/babybear/Cargo.toml");
@@ -275,10 +300,20 @@ fn package_metadata(template: &str, name: &str, version: &str) -> String {
     )
 }
 
-fn lockfile(name: &str, version: &str) -> String {
-    let mut lock = package_metadata(BABYBEAR_LOCK, name, version);
+fn lockfile(name: &str, version: &str, koala_bear: bool) -> String {
+    let template = if koala_bear {
+        BABYBEAR_LOCK
+            .replace("p3-baby-bear", "p3-koala-bear")
+            .replace(
+                "923c206a5680448c97314ab1cd86064608988513535a5532e35e1da8258f4a0d",
+                "c3e053df3a9e96ccdf9fd25b90e6109b1e08c6f61f285c6b2f360d7099806785",
+            )
+    } else {
+        BABYBEAR_LOCK.to_owned()
+    };
+    let mut lock = package_metadata(&template, name, version);
     let package = format!("name = \"{name}\"\n");
-    for entry in BABYBEAR_LOCK.split("\n[[package]]\n") {
+    for entry in template.split("\n[[package]]\n") {
         let Some(entry) = entry.strip_prefix(&package) else {
             continue;
         };
@@ -402,7 +437,7 @@ pub fn print_packing(
     files
 }
 
-pub fn print_extensions(extensions: &[BabyBearExtension]) -> Vec<(&'static str, String)> {
+pub fn print_extensions(extensions: &[BinomialExtension]) -> Vec<(&'static str, String)> {
     let mut data = String::new();
     for extension in extensions {
         let generator: Vec<_> = extension.generator.iter().map(|word| word.0).collect();
@@ -441,7 +476,7 @@ pub fn print_extensions(extensions: &[BabyBearExtension]) -> Vec<(&'static str, 
 
 pub const CONSTANT_TESTS: &str = include_str!("../templates/babybear/constants_tests.rs");
 
-pub fn print_babybear_constants(constants: &BabyBearConstants) -> String {
+pub fn print_montgomery_constants(constants: &MontgomeryConstants) -> String {
     let mut out = String::new();
     for (name, stored) in [
         ("ZERO", constants.zero),

@@ -35,11 +35,11 @@ jobs:
         run: |
           mkdir -p target
           cargo run --locked -- verify --config examples/babybear-fallback.toml > target/verified-manifest.json
-          jq -e '[.entries[] | select(.backend == "scalar").op] | sort == ["add", "as_canonical_u32", "as_canonical_u64", "double", "exp_u64", "from_checked", "from_int", "from_unchecked", "halve", "mul", "neg", "square", "sub", "try_inverse"]' \
+          jq -e '[.entries[] | select(.modulus == "0x78000001" and .backend == "scalar").op] | sort == ["add", "as_canonical_u32", "as_canonical_u64", "double", "exp_u64", "from_checked", "from_int", "from_unchecked", "halve", "mul", "neg", "square", "sub", "try_inverse"]' \
             target/verified-manifest.json
           for backend in avx2 neon; do
             jq -e --arg backend "$backend" \
-              '[.entries[] | select(.backend == $backend).op] | sort == ["add", "halve", "interleave", "mul", "neg", "square", "sub"]' \
+              '[.entries[] | select(.modulus == "0x78000001" and .backend == $backend).op] | sort == ["add", "halve", "interleave", "mul", "neg", "square", "sub"]' \
               target/verified-manifest.json
           done
           scratch=$(mktemp -d)
@@ -96,6 +96,22 @@ jobs:
           rustup run 1.99.0 cargo build --locked --lib --no-default-features --target riscv32im-unknown-none-elf \
             --manifest-path target/configured-babybear/Cargo.toml
 
+      - name: Configured KoalaBear crate
+        env:
+          SFG_EXPECT_PACKING_WIDTH: 1
+          SFG_EXPECT_BACKEND: fallback
+        run: |
+          cargo run --locked -- verify --config examples/koalabear-fallback.toml > target/koalabear-manifest.json
+          jq -e '
+            ([.entries[] | select(.modulus == "0x7f000001")] | length == 28) and
+            .koalaBearConstants.twoAdicity == 24 and
+            ([.koalaBearExtensions[].algebraId] == ["p3-power-basis-v1:X^4-3", "p3-power-basis-v1:X^8-3"])
+          ' target/koalabear-manifest.json
+          cargo run --locked -- generate --config examples/koalabear-fallback.toml --out target/configured-koalabear
+          cargo test --locked --all-features --manifest-path target/configured-koalabear/Cargo.toml
+          rustup run 1.99.0 cargo build --locked --lib --no-default-features --target riscv32im-unknown-none-elf \
+            --manifest-path target/configured-koalabear/Cargo.toml
+
       - uses: actions/download-artifact@v8
         with:
           pattern: conformance-*
@@ -127,6 +143,24 @@ jobs:
           grep -F 'test packing::differential_tests::packed_differential ... ok' target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/native-avx2.log
+      - name: Generated KoalaBear AVX2 arithmetic and interleave
+        env:
+          SFG_EXPECT_PACKING_WIDTH: 8
+          SFG_EXPECT_BACKEND: avx2
+          RUSTFLAGS: -C target-feature=+avx2
+        run: |
+          set -o pipefail
+          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+            -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
+            examples/koalabear-fallback.toml > target/koalabear-native.toml
+          cargo run --locked -- generate --config target/koalabear-native.toml \
+            --conformance-dir target/conformance --out target/native-koalabear
+          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-koalabear/PROVENANCE.json
+          cargo test --locked --features plonky3 --manifest-path target/native-koalabear/Cargo.toml --lib \
+            | tee target/koala-avx2.log
+          grep -F 'test packing::differential_tests::packed_differential ... ok' target/koala-avx2.log
+          grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/koala-avx2.log
+          grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/koala-avx2.log
       - name: Audit reproducibility and isolation
         run: scripts/check-audit.sh target/debug/stark-field-gen target/babybear-native.toml target/conformance
       - name: Compile a consumer pinned to p3-field 0.8.0
@@ -168,6 +202,15 @@ jobs:
             target/native-babybear/benches/
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: generated-native-koalabear
+          path: |
+            target/native-koalabear/build.rs
+            target/native-koalabear/Cargo.*
+            target/native-koalabear/src/
+          if-no-files-found: error
+
   generated-neon:
     needs: lean
     runs-on: ubuntu-24.04-arm
@@ -191,6 +234,23 @@ jobs:
           grep -F 'test packing::differential_tests::packed_differential ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/native-neon.log
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-koalabear
+          path: target/native-koalabear
+      - name: Generated KoalaBear NEON arithmetic and interleave
+        env:
+          SFG_EXPECT_PACKING_WIDTH: 4
+          SFG_EXPECT_BACKEND: neon
+          RUSTFLAGS: -C target-feature=+neon
+        run: |
+          set -o pipefail
+          cargo test --locked --features plonky3 --manifest-path target/native-koalabear/Cargo.toml --lib \
+            | tee target/koala-neon.log
+          grep -F 'test packing::differential_tests::packed_differential ... ok' target/koala-neon.log
+          grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/koala-neon.log
+          grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/koala-neon.log
 
   babybear-exhaustive:
     needs: lean

@@ -3,11 +3,13 @@ import StarkFieldGen.Field.BabyBearExtensionOrderTraces
 
 namespace StarkFieldGen.BabyBear
 
-open BinomialPowers ExtensionFactors
+open BinomialPowers StarkFieldGen.BabyBear.ExtensionFactors
+open StarkFieldGen.ExtensionFactors (generator_order_from_factors)
 
 private theorem eval_single_one {d w : ℕ} (hd : 0 < d) : eval (w := w) (single ⟨0, hd⟩ 1) = 1 := by
-  rw [eval_single]
-  simp [twoAdicTerm]
+  change Binomial.Powers.eval (p := p) (w := w) (single ⟨0, hd⟩ 1) = 1
+  rw [Binomial.Powers.eval_single]
+  simp [Binomial.twoAdicTerm]
 
 private theorem power_ne_one {d w exp : ℕ} (hd : 0 < d) {x : BinomialField d w}
     {result : Words d} (h : x ^ exp = eval (w := w) result) (j : Fin d)
@@ -15,17 +17,6 @@ private theorem power_ne_one {d w exp : ℕ} (hd : 0 < d) {x : BinomialField d w
   intro hx
   apply hj
   exact eval_eq_coefficient hd (h.symm.trans (hx.trans (eval_single_one hd).symm)) j
-
-private theorem generator_order_from_factors {M : Type} [Monoid M] {x : M} {n : ℕ}
-    (hn : 0 < n) (factors : List (ℕ × ℕ)) (hprod : product factors = n)
-    (hprimes : ∀ f ∈ factors, f.1.Prime)
-    (hpow : x ^ n = 1) (hdiv : ∀ f ∈ factors, x ^ (n / f.1) ≠ 1) :
-    orderOf x = n := by
-  apply orderOf_eq_of_pow_and_pow_div_prime hn hpow
-  intro q hq hdvd
-  rw [← hprod] at hdvd
-  obtain ⟨f, hf, rfl⟩ := prime_mem_of_dvd hq hprimes hdvd
-  exact hdiv f hf
 
 theorem binomial_four_generator_order :
     orderOf (eval (w := 11) degreeFourGenerator) = p ^ 4 - 1 := by
