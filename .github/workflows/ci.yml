@@ -112,6 +112,15 @@ jobs:
           rustup run 1.99.0 cargo build --locked --lib --no-default-features --target riscv32im-unknown-none-elf \
             --manifest-path target/configured-koalabear/Cargo.toml
 
+      - name: Configured Mersenne31 scalar crate
+        run: |
+          cargo run --locked -- generate --config examples/mersenne31-fallback.toml --out target/configured-mersenne31
+          jq -e '
+            .verification_status == "verified" and
+            ([.ir_manifest.entries[] | select(.modulus == "0x7fffffff" and .backend == "scalar")] | length == 14)
+          ' target/configured-mersenne31/PROVENANCE.json
+          cargo test --locked --manifest-path target/configured-mersenne31/Cargo.toml
+
       - uses: actions/download-artifact@v8
         with:
           pattern: conformance-*
