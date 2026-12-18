@@ -1,5 +1,6 @@
 import StarkFieldGen.Field.ExtensionFactors
 import Mathlib.FieldTheory.Finite.Basic
+import Mathlib.Tactic.NormNum.Prime
 
 /-! Mersenne31 uses all 31-bit words, with both zero and the modulus representing zero. -/
 
@@ -10,6 +11,8 @@ def p : ℕ := 0x7fffffff
 def radix : ℕ := 2 ^ 31
 
 def V : Set ℕ := {a | a < radix}
+
+instance (a : ℕ) : Decidable (a ∈ V) := inferInstanceAs (Decidable (a < radix))
 
 def interp (a : ℕ) : ZMod p := (a % p : ℕ)
 
@@ -27,7 +30,7 @@ private theorem factors_product : ExtensionFactors.product factors = p - 1 := by
 private theorem factors_prime : ∀ f ∈ factors, f.1.Prime := by
   intro f hf
   simp only [factors, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> norm_num
 
 private theorem generator_pow : (GENERATOR : ZMod p) ^ (p - 1) = 1 :=
   natCast_pow_eq_one 32 (by decide) (by decide)
@@ -80,7 +83,7 @@ theorem canonical_eq_mod {a : ℕ} (ha : a ∈ V) : canonical a = a % p := by
   have hp := le_modulus ha
   by_cases h : a = p
   · simp [canonical, h]
-  · exact (if_neg h).trans (Nat.mod_eq_of_lt (lt_of_le_of_ne hp h)).symm
+  · exact (ite_eq_right h).trans (Nat.mod_eq_of_lt (lt_of_le_of_ne hp h)).symm
 
 theorem canonical_correct {a : ℕ} (ha : a ∈ V) :
     canonical a < p ∧ canonical a = (interp a).val := by
@@ -90,18 +93,18 @@ theorem canonical_correct {a : ℕ} (ha : a ∈ V) :
 theorem canonical_equivalence {a b : ℕ} (ha : a ∈ V) (hb : b ∈ V) :
     canonical a = canonical b ↔ interp a = interp b := by
   rw [(canonical_correct ha).2, (canonical_correct hb).2]
-  exact ⟨ZMod.val_injective p, congrArg ZMod.val⟩
+  exact ⟨fun h => ZMod.val_injective p h, congrArg ZMod.val⟩
 
 private def reduceSum (n : ℕ) : ℕ := if p ≤ n then n - p else n
 
 private theorem reduceSum_correct {n : ℕ} (hn : n ≤ 2 * p) :
     reduceSum n ∈ V ∧ interp (reduceSum n) = (n : ZMod p) := by
   by_cases h : p ≤ n
-  · simp only [reduceSum, if_pos h, interp_eq_cast]
+  · simp only [reduceSum, ite_eq_left h, interp_eq_cast]
     refine ⟨mem_of_le_modulus (by omega), ?_⟩
     rw [Nat.cast_sub h, ZMod.natCast_self, sub_zero]
   · exact ⟨mem_of_le_modulus (by simpa [reduceSum, h] using (le_of_lt (lt_of_not_ge h))),
-      by rw [reduceSum, if_neg h, interp_eq_cast]⟩
+      by rw [reduceSum, ite_eq_right h, interp_eq_cast]⟩
 
 def add (a b : ℕ) : ℕ := reduceSum (a + b)
 
@@ -186,9 +189,9 @@ theorem halve_correct {a : ℕ} (ha : a ∈ V) :
   have htwo : (2 : ZMod p) ≠ 0 := by decide
   have hmod : a % 2 = 0 ∨ a % 2 = 1 := by omega
   have h : 2 * halve a = a + (a % 2) * p := by
-    rcases hmod with he | ho <;> simp only [halve, he, ho, zero_mul, one_mul, add_zero, hp, hh] <;> omega
+    rcases hmod with h | h <;> simp only [halve, h, zero_mul, one_mul, add_zero, hp, hh] <;> omega
   refine ⟨mem_of_le_modulus ?_, ?_⟩
-  · rcases hmod with he | ho <;> simp only [halve, he, ho, zero_mul, one_mul, add_zero, hp, hh] <;> omega
+  · rcases hmod with h | h <;> simp only [halve, h, zero_mul, one_mul, add_zero, hp, hh] <;> omega
   · apply (eq_mul_inv_iff_mul_eq₀ htwo).2
     rw [mul_comm, interp_eq_cast, interp_eq_cast, ← Nat.cast_two, ← Nat.cast_mul, h]
     simp only [Nat.cast_add, Nat.cast_mul, ZMod.natCast_self, mul_zero, add_zero]
