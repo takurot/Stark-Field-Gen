@@ -97,6 +97,9 @@ jobs:
             --manifest-path target/configured-babybear/Cargo.toml
 
       - name: Configured KoalaBear crate
+        env:
+          SFG_EXPECT_PACKING_WIDTH: 1
+          SFG_EXPECT_BACKEND: fallback
         run: |
           cargo run --locked -- verify --config examples/koalabear-fallback.toml > target/koalabear-manifest.json
           jq -e '

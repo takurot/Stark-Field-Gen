@@ -415,6 +415,11 @@ fn specialize_koalabear(files: &mut [(&str, String)]) {
     for (path, content) in files {
         match *path {
             "src/tests.rs" | "Cargo.toml" | "Cargo.lock" | "build.rs" => continue,
+            "src/lib.rs" => {
+                *content =
+                    content.replace("extern crate p3_baby_bear;", "extern crate p3_koala_bear;");
+                continue;
+            }
             "README.md" => {
                 *content = content
                     .replace("BabyBear scalar", "KoalaBear scalar")
