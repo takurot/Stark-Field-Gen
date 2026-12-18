@@ -27,7 +27,8 @@ private def generator : Vector ℕ 3 := #v[10, 1, 0]
 
 private theorem eval_one : eval #v[1, 0, 0] = 1 := by
   have hsingle : Binomial.Powers.single (0 : Fin 3) 1 = #v[1, 0, 0] := by decide
-  rw [← hsingle, eval, Binomial.Powers.eval_single]
+  change Binomial.Powers.eval (p := p) (w := 5) #v[1, 0, 0] = 1
+  rw [← hsingle, Binomial.Powers.eval_single]
   simp [Binomial.twoAdicTerm]
 
 private theorem power_ne_one {exp : ℕ} {result : Vector ℕ 3}
