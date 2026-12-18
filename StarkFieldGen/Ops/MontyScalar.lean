@@ -66,6 +66,10 @@ private theorem eval_diagonal {prog : Program} (hInputs : prog.inputs = [.u32, .
   change (execBody [a, a % R] prog.body >>= fun regs => prog.outputs.mapM (regs[·]?)) = _
   rw [Nat.mod_eq_of_lt ha]
 
+theorem eval_squareProg (p mu : ℕ) {a : ℕ} (ha : a < R) :
+    eval (squareProg p mu) [a] = eval (mulProg p mu) [a, a] :=
+  eval_diagonal rfl ha
+
 private theorem modulusFits {p mu : ℕ} (h : Params p mu) : p < R := by
   have hp := h.lt
   unfold R
