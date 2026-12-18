@@ -34,9 +34,11 @@ fn halve_impl(a: uint32x4_t) -> uint32x4_t {
 #[target_feature(enable = "neon")]
 fn mul_impl(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
     let (a, b) = (vreinterpretq_s32_u32(a), vreinterpretq_s32_u32(b));
-    let lo = vandq_u32(vreinterpretq_u32_s32(vmulq_s32(a, b)), vdupq_n_u32(MODULUS));
-    let hi = vreinterpretq_u32_s32(vqdmulhq_s32(a, b));
-    add_impl(lo, hi)
+    let low = vreinterpretq_u32_s32(vmulq_s32(a, b));
+    let high = vreinterpretq_u32_s32(vqdmulhq_s32(a, b));
+    let prime = vdupq_n_u32(MODULUS);
+    let folded = vmlsq_u32(low, high, prime);
+    vminq_u32(folded, vsubq_u32(folded, prime))
 }
 
 #[inline]
