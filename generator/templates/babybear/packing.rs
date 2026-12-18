@@ -144,8 +144,19 @@ impl PackedNeon {
 }
 
 #[cfg(all(test, feature = "plonky3"))]
+pub(crate) fn assert_test_backend() {
+    assert_eq!(<Packing as PackedValue>::WIDTH, PACKING_WIDTH);
+    if let Some(expected) = option_env!("SFG_EXPECT_PACKING_WIDTH") {
+        assert_eq!(PACKING_WIDTH, expected.parse::<usize>().unwrap());
+    }
+    if let Some(expected) = option_env!("SFG_EXPECT_BACKEND") {
+        assert_eq!(BACKEND_ID, expected);
+    }
+}
+
+#[cfg(all(test, feature = "plonky3"))]
 mod tests {
-    use super::{BabyBear, PackedAvx2, PackedNeon, PackedValue, Packing, MODULUS};
+    use super::{BabyBear, PackedAvx2, PackedNeon, PackedValue, MODULUS};
 
     #[repr(align(32))]
     struct Aligned([BabyBear; 9]);
@@ -182,11 +193,8 @@ mod tests {
 
     #[test]
     fn selected_width_and_montgomery_range() {
-        assert_eq!(Packing::WIDTH, super::PACKING_WIDTH);
+        super::assert_test_backend();
         assert_eq!(BabyBear::WIDTH, 1);
-        if let Some(expected) = option_env!("SFG_EXPECT_PACKING_WIDTH") {
-            assert_eq!(Packing::WIDTH, expected.parse::<usize>().unwrap());
-        }
         assert!(BabyBear::from_montgomery(MODULUS - 1).is_some());
         assert!(BabyBear::from_montgomery(MODULUS).is_none());
     }

@@ -98,9 +98,13 @@ jobs:
           cargo run --locked -- generate --config target/babybear-native.toml \
             --conformance-dir target/conformance --out target/native-babybear
           jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-babybear/PROVENANCE.json
-          export SFG_EXPECT_PACKING_WIDTH=1 RUSTFLAGS='-C target-feature=+avx,-avx2'
+          export SFG_EXPECT_PACKING_WIDTH=1 SFG_EXPECT_BACKEND=fallback RUSTFLAGS='-C target-feature=+avx,-avx2'
+          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib \
+            -- packing::tests::selected_width_and_montgomery_range --exact
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib
-          export SFG_EXPECT_PACKING_WIDTH=8 RUSTFLAGS='-C target-feature=+avx2'
+          export SFG_EXPECT_PACKING_WIDTH=8 SFG_EXPECT_BACKEND=avx2 RUSTFLAGS='-C target-feature=+avx2'
+          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib \
+            -- packing::tests::selected_width_and_montgomery_range --exact
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib | tee target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/native-avx2.log
@@ -155,9 +159,12 @@ jobs:
       - name: Generated BabyBear NEON arithmetic and interleave
         env:
           SFG_EXPECT_PACKING_WIDTH: 4
+          SFG_EXPECT_BACKEND: neon
           RUSTFLAGS: -C target-feature=+neon
         run: |
           set -o pipefail
+          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib \
+            -- packing::tests::selected_width_and_montgomery_range --exact
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib | tee target/native-neon.log
           grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/native-neon.log

@@ -20,6 +20,8 @@ bytemuck = ["dep:bytemuck"]
 rand = ["dep:rand"]
 
 [dev-dependencies]
+bincode = "=1.3.3"
+rand = { version = "0.10", default-features = false }
 p3-baby-bear = "=0.8.0"
 p3-dft = "=0.8.0"
 p3-field = "=0.8.0"

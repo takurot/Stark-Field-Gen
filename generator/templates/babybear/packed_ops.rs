@@ -45,6 +45,7 @@ mod tests {
 
     #[test]
     fn generated_simd_arithmetic_matches_scalar() {
+        crate::packing::assert_test_backend();
         let words = [
             0,
             1,
@@ -80,7 +81,21 @@ mod tests {
     }
 
     #[test]
+    fn generated_interleave_rejects_invalid_blocks() {
+        extern crate std;
+
+        crate::packing::assert_test_backend();
+        let a = Packed::from_fn(|_| BabyBear::default());
+        for block in 0..=Packed::WIDTH + 1 {
+            if block == 0 || Packed::WIDTH % block != 0 {
+                assert!(std::panic::catch_unwind(|| interleave(a, a, block)).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn generated_interleave_selects_each_block() {
+        crate::packing::assert_test_backend();
         let n = Packed::WIDTH;
         let a = Packed::from_fn(|i| BabyBear::from_montgomery(i as u32).unwrap());
         let b = Packed::from_fn(|i| BabyBear::from_montgomery((n + i) as u32).unwrap());

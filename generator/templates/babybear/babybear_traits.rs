@@ -60,7 +60,7 @@ unsafe impl bytemuck::Zeroable for BabyBear {}
 // SAFETY: BabyBear is transparent over an initialized u32 without padding.
 unsafe impl bytemuck::NoUninit for BabyBear {}
 
-#[cfg(feature = "rand")]
+#[cfg(any(feature = "rand", all(test, feature = "plonky3")))]
 impl rand::distr::Distribution<BabyBear> for rand::distr::StandardUniform {
     fn sample<R: rand::Rng + ?Sized>(&self, rng: &mut R) -> BabyBear {
         loop {

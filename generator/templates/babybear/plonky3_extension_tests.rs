@@ -20,6 +20,7 @@ macro_rules! compare_extension {
     ($test:ident, $d:literal) => {
         #[test]
         fn $test() {
+            crate::packing::assert_test_backend();
             type E = BinomialExtensionField<BabyBear, $d>;
             type U = BinomialExtensionField<Upstream, $d>;
             type P = <E as ExtensionField<BabyBear>>::ExtensionPacking;

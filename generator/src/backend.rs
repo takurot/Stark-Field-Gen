@@ -299,6 +299,11 @@ pub fn print_selection(backends: &[ApprovedBackend]) -> (String, Option<String>)
             "#[cfg({cfg})]\npub mod {name} {{ include!(\"packing_{name}.rs\"); }}"
         )
         .unwrap();
+        writeln!(
+            packing,
+            "#[cfg({cfg})]\npub const BACKEND_ID: &str = {name:?};"
+        )
+        .unwrap();
         earlier.push(selected);
     }
 
@@ -309,6 +314,11 @@ pub fn print_selection(backends: &[ApprovedBackend]) -> (String, Option<String>)
     };
     writeln!(packing, "{fallback}pub type Packing = BabyBear;").unwrap();
     writeln!(packing, "{fallback}pub const PACKING_WIDTH: usize = 1;").unwrap();
+    writeln!(
+        packing,
+        "{fallback}pub const BACKEND_ID: &str = \"fallback\";"
+    )
+    .unwrap();
     build.push_str("}\n");
     (packing, (!earlier.is_empty()).then_some(build))
 }
