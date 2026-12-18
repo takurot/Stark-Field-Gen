@@ -25,7 +25,8 @@ private theorem neg_equiv {a : ℕ} (ha : a ∈ V) :
   by_cases h : a = 0
   · subst a
     refine ⟨by decide, (neg_correct ha).1, ?_⟩
-    simp only [ite_eq_left rfl, neg, Nat.sub_zero, interp_eq_cast, ZMod.natCast_self, Nat.cast_zero]
+    change interp 0 = interp p
+    simp only [interp_eq_cast, ZMod.natCast_self, Nat.cast_zero]
   · rw [ite_eq_right h]
     exact equiv_self (neg_correct ha).1
 
@@ -166,7 +167,10 @@ private theorem high_lane (a b : Lanes) (i : Fin 4)
     push_cast [radix]
     rw [mul_assoc]
     omega
-  rw [h, Int.emod_eq_of_lt (by omega) (by omega), Int.toNat_natCast,
+  rw [h]
+  have hlim : ((↑(((a i).toNat * (b i).toNat) / radix) : ℤ)) < 0x100000000 := by
+    exact_mod_cast hhi.trans_lt (by decide : p < 0x100000000)
+  rw [Int.emod_eq_of_lt (Int.natCast_nonneg _) hlim, Int.toNat_natCast,
     UInt32.toNat_ofNat_of_lt' (hhi.trans_lt (by decide))]
 
 private theorem mul_lane (a b : Lanes) (i : Fin 4)
