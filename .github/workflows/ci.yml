@@ -170,6 +170,22 @@ jobs:
           grep -F 'test packing::differential_tests::packed_differential ... ok' target/koala-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/koala-avx2.log
           grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/koala-avx2.log
+      - name: Generated Mersenne31 AVX2
+        env:
+          SFG_EXPECT_PACKING_WIDTH: 8
+          SFG_EXPECT_BACKEND: avx2
+          RUSTFLAGS: -C target-feature=+avx2
+        run: |
+          set -o pipefail
+          sed 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+            examples/mersenne31-fallback.toml > target/mersenne31-native.toml
+          cargo run --locked -- generate --config target/mersenne31-native.toml \
+            --conformance-dir target/conformance --out target/native-mersenne31
+          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-mersenne31/PROVENANCE.json
+          cargo test --locked --manifest-path target/native-mersenne31/Cargo.toml --lib \
+            | tee target/mersenne31-avx2.log
+          grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/mersenne31-avx2.log
+          grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/mersenne31-avx2.log
       - name: Audit reproducibility and isolation
         run: scripts/check-audit.sh target/debug/stark-field-gen target/babybear-native.toml target/conformance
       - name: Compile a consumer pinned to p3-field 0.8.0
@@ -220,6 +236,15 @@ jobs:
             target/native-koalabear/src/
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: generated-native-mersenne31
+          path: |
+            target/native-mersenne31/build.rs
+            target/native-mersenne31/Cargo.*
+            target/native-mersenne31/src/
+          if-no-files-found: error
+
   generated-neon:
     needs: lean
     runs-on: ubuntu-24.04-arm
@@ -260,6 +285,22 @@ jobs:
           grep -F 'test packing::differential_tests::packed_differential ... ok' target/koala-neon.log
           grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/koala-neon.log
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/koala-neon.log
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-mersenne31
+          path: target/native-mersenne31
+      - name: Generated Mersenne31 NEON
+        env:
+          SFG_EXPECT_PACKING_WIDTH: 4
+          SFG_EXPECT_BACKEND: neon
+          RUSTFLAGS: -C target-feature=+neon
+        run: |
+          set -o pipefail
+          cargo test --locked --manifest-path target/native-mersenne31/Cargo.toml --lib \
+            | tee target/mersenne31-neon.log
+          grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/mersenne31-neon.log
+          grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/mersenne31-neon.log
 
   babybear-exhaustive:
     needs: lean

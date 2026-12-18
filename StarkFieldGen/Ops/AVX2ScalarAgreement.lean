@@ -27,26 +27,26 @@ theorem add_matches_scalar {p mu : Nat} {a b : Lanes32} (i : Fin 8)
     (h : Params p mu) (ha : (a i).toNat ∈ V p) (hb : (b i).toNat ∈ V p) :
     eval (addProg p) [(a i).toNat, (b i).toNat] = some [(add p a b i).toNat] := by
   rw [evalOfRegisters (prog := addProg p) (fitTwo (a i) (b i)) (addProg_exact h ha hb),
-    add_lane i h.lt ha hb]
+    add_lane i h.lt ha.le hb.le]
   rfl
 
 theorem sub_matches_scalar {p mu : Nat} {a b : Lanes32} (i : Fin 8)
     (h : Params p mu) (ha : (a i).toNat ∈ V p) (hb : (b i).toNat ∈ V p) :
     eval (subProg p) [(a i).toNat, (b i).toNat] = some [(sub p a b i).toNat] := by
   rw [evalOfRegisters (prog := subProg p) (fitTwo (a i) (b i)) (subProg_exact h ha hb),
-    sub_lane i h.lt ha hb]
+    sub_lane i h.lt ha.le hb.le]
   rfl
 
 theorem neg_matches_scalar {p mu : Nat} {a : Lanes32} (i : Fin 8)
     (h : Params p mu) (ha : (a i).toNat ∈ V p) :
     eval (negProg p) [(a i).toNat] = some [(neg p a i).toNat] := by
-  rw [evalOfRegisters (prog := negProg p) (fitOne (a i)) (negProg_exact h ha), neg_lane i h.lt ha]
+  rw [evalOfRegisters (prog := negProg p) (fitOne (a i)) (negProg_exact h ha), neg_lane i h.lt ha.le]
   rfl
 
 theorem halve_matches_scalar {p mu : Nat} {a : Lanes32} (i : Fin 8)
     (h : Params p mu) (ha : (a i).toNat ∈ V p) :
     eval (halveProg p) [(a i).toNat] = some [(halve p a i).toNat] := by
-  rw [evalOfRegisters (prog := halveProg p) (fitOne (a i)) (halveProg_exact h ha), halve_lane i h.lt ha]
+  rw [evalOfRegisters (prog := halveProg p) (fitOne (a i)) (halveProg_exact h ha), halve_lane i h.lt ha.le]
   have hp := h.odd
   have half : (p + 1) / 2 = p / 2 + 1 := by omega
   rw [half]

@@ -17,7 +17,8 @@ use stark_field_gen::manifest::{
 };
 use stark_field_gen::print::{
     configure_features, print_crate, print_extensions, print_mersenne_constants,
-    print_montgomery_constants, print_package, print_packing, CONSTANT_TESTS,
+    print_mersenne_packing, print_montgomery_constants, print_package, print_packing,
+    CONSTANT_TESTS,
 };
 
 use verify::{Error, FieldConstants};
@@ -330,10 +331,7 @@ extern crate serde_json;
         );
         lib.push_str("\npub mod packing;\n\n");
         lib.push_str(&print_mersenne_constants(&constants));
-        files.push((
-            "src/packing.rs",
-            include_str!("../templates/mersenne31/packing.rs").into(),
-        ));
+        files.extend(print_mersenne_packing(&approved, &ops));
     } else {
         lib.insert_str(
             0,

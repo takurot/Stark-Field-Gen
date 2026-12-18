@@ -95,7 +95,7 @@ theorem canonical_equivalence {a b : ℕ} (ha : a ∈ V) (hb : b ∈ V) :
   rw [(canonical_correct ha).2, (canonical_correct hb).2]
   exact ⟨fun h => ZMod.val_injective p h, congrArg ZMod.val⟩
 
-private def reduceSum (n : ℕ) : ℕ := if p ≤ n then n - p else n
+def reduceSum (n : ℕ) : ℕ := if p ≤ n then n - p else n
 
 private theorem reduceSum_correct {n : ℕ} (hn : n ≤ 2 * p) :
     reduceSum n ∈ V ∧ interp (reduceSum n) = (n : ZMod p) := by

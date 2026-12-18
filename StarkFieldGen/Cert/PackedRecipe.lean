@@ -1,6 +1,7 @@
 import StarkFieldGen.Ops.AVX2ScalarAgreement
 import StarkFieldGen.Ops.NEONScalarAgreement
 import StarkFieldGen.Ops.Interleave
+import StarkFieldGen.Ops.Mersenne31Packed
 
 namespace StarkFieldGen
 
@@ -33,6 +34,16 @@ def PackedRecipeKind.neonInstructions : PackedRecipeKind → List String
   | .mul | .square => ["vaddq_u32", "vdupq_n_u32", "vhsubq_s32", "vminq_u32", "vmulq_s32", "vqdmulhq_s32"]
   | .halve => ["vandq_u32", "vdupq_n_u32", "vhaddq_u32", "vtstq_u32"]
   | .interleave => ["vtrn1q_u32", "vtrn1q_u64", "vtrn2q_u32", "vtrn2q_u64"]
+
+def PackedRecipeKind.mersenneAvx2Instructions : PackedRecipeKind → List String
+  | .mul | .square => ["add_epi32", "and_si256", "blend_epi32_aa", "min_epu32",
+      "movehdup_ps", "mul_epu32", "slli_epi64_32", "srli_epi64_31", "sub_epi32"]
+  | kind => kind.avx2Instructions
+
+def PackedRecipeKind.mersenneNeonInstructions : PackedRecipeKind → List String
+  | .mul | .square => ["vdupq_n_u32", "vminq_u32", "vmlsq_u32",
+      "vmulq_s32", "vqdmulhq_s32", "vsubq_u32"]
+  | kind => kind.neonInstructions
 
 structure PackedRecipe where
   kind : PackedRecipeKind
@@ -128,6 +139,62 @@ theorem neonRecipe_correct {p mu : ℕ} (h : Params p mu) (kind : PackedRecipeKi
   | halve => exact fun _ i ha =>
       ⟨Monty.NEON.halve_matches_scalar i h ha, Monty.NEON.halve_correct i h ha⟩
   | interleave =>
+    intro a b k
+    refine ⟨Interleave.neon_correct a b, ?_⟩
+    intro invalid
+    unfold Interleave.neon
+    split <;> first | rfl | exact (invalid (by unfold Interleave.validBlock; decide)).elim
+
+private def MersenneBinary {α : Type} {n : ℕ} (toNat : α → ℕ)
+    (model : (Fin n → α) → (Fin n → α) → Fin n → α) (scalar : ℕ → ℕ → ℕ) : Prop :=
+  ∀ a b i, toNat (a i) ∈ Mersenne31.V → toNat (b i) ∈ Mersenne31.V →
+    Mersenne31.Equivalent (toNat (model a b i)) (scalar (toNat (a i)) (toNat (b i)))
+
+private def MersenneUnary {α : Type} {n : ℕ} (toNat : α → ℕ)
+    (model : (Fin n → α) → Fin n → α) (scalar : ℕ → ℕ) : Prop :=
+  ∀ a i, toNat (a i) ∈ Mersenne31.V →
+    Mersenne31.Equivalent (toNat (model a i)) (scalar (toNat (a i)))
+
+def mersenneAvx2Correct : PackedRecipeKind → Prop
+  | .add => MersenneBinary BitVec.toNat Mersenne31.AVX2.add Mersenne31.add
+  | .sub => MersenneBinary BitVec.toNat Mersenne31.AVX2.sub Mersenne31.sub
+  | .neg => MersenneUnary BitVec.toNat Mersenne31.AVX2.neg Mersenne31.neg
+  | .mul => MersenneBinary BitVec.toNat Mersenne31.AVX2.mul Mersenne31.mul
+  | .square => MersenneUnary BitVec.toNat Mersenne31.AVX2.square Mersenne31.square
+  | .halve => MersenneUnary BitVec.toNat Mersenne31.AVX2.halve Mersenne31.halve
+  | .interleave => PackedInterleave Interleave.avx2
+
+theorem mersenneAvx2_correct : ∀ kind, mersenneAvx2Correct kind
+  | .add => Mersenne31.AVX2.add_equivalent
+  | .sub => Mersenne31.AVX2.sub_equivalent
+  | .neg => Mersenne31.AVX2.neg_equivalent
+  | .mul => Mersenne31.AVX2.mul_equivalent
+  | .square => Mersenne31.AVX2.square_equivalent
+  | .halve => Mersenne31.AVX2.halve_equivalent
+  | .interleave => by
+    intro a b k
+    refine ⟨Interleave.avx2_correct a b, ?_⟩
+    intro invalid
+    unfold Interleave.avx2
+    split <;> first | rfl | exact (invalid (by unfold Interleave.validBlock; decide)).elim
+
+def mersenneNeonCorrect : PackedRecipeKind → Prop
+  | .add => MersenneBinary UInt32.toNat Mersenne31.NEON.add Mersenne31.add
+  | .sub => MersenneBinary UInt32.toNat Mersenne31.NEON.sub Mersenne31.sub
+  | .neg => MersenneUnary UInt32.toNat Mersenne31.NEON.neg Mersenne31.neg
+  | .mul => MersenneBinary UInt32.toNat Mersenne31.NEON.mul Mersenne31.mul
+  | .square => MersenneUnary UInt32.toNat Mersenne31.NEON.square Mersenne31.square
+  | .halve => MersenneUnary UInt32.toNat Mersenne31.NEON.halve Mersenne31.halve
+  | .interleave => PackedInterleave Interleave.neon
+
+theorem mersenneNeon_correct : ∀ kind, mersenneNeonCorrect kind
+  | .add => Mersenne31.NEON.add_equivalent
+  | .sub => Mersenne31.NEON.sub_equivalent
+  | .neg => Mersenne31.NEON.neg_equivalent
+  | .mul => Mersenne31.NEON.mul_equivalent
+  | .square => Mersenne31.NEON.square_equivalent
+  | .halve => Mersenne31.NEON.halve_equivalent
+  | .interleave => by
     intro a b k
     refine ⟨Interleave.neon_correct a b, ?_⟩
     intro invalid

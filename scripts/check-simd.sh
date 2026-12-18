@@ -42,7 +42,8 @@ runner_hash() {
     shasum -a 256 "$runner" test/conformance/interleave.rs | shasum -a 256 | cut -d ' ' -f 1
 }
 templates_hash() {
-    shasum -a 256 "$template" generator/templates/babybear/packed_ops.rs | shasum -a 256 | cut -d ' ' -f 1
+    shasum -a 256 "$template" generator/templates/babybear/packed_ops.rs \
+        "generator/templates/mersenne31/$backend.rs" generator/templates/mersenne31/packing.rs | shasum -a 256 | cut -d ' ' -f 1
 }
 model_sha=$(hash "$model")
 runner_sha=$(runner_hash)

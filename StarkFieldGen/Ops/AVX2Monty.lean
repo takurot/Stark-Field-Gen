@@ -7,9 +7,11 @@ open IR.AVX2
 
 private def splat (n : Nat) : Lanes32 := fun _ => BitVec.ofNat 32 n
 
-def add (p : Nat) (a b : Lanes32) : Lanes32 :=
-  let t := addEpi32 a b
+def reduceWord (p : Nat) (t : Lanes32) : Lanes32 :=
   minEpu32 t (subEpi32 t (splat p))
+
+def add (p : Nat) (a b : Lanes32) : Lanes32 :=
+  reduceWord p (addEpi32 a b)
 
 private def canonicalize (p : Nat) (t : Lanes32) : Lanes32 :=
   minEpu32 t (addEpi32 t (splat p))
@@ -49,40 +51,40 @@ private theorem unsignedMin (x y : BitVec 32) :
   · rename_i h
     exact (Nat.min_eq_right (Nat.le_of_not_gt h)).symm
 
+theorem reduceWord_lane {p : Nat} (hp : p < 2 ^ 31) (t : Lanes32) (i : Fin 8) :
+    (reduceWord p t i).toNat = if (t i).toNat < p then (t i).toNat else (t i).toNat - p := by
+  let x := t i
+  let prime := BitVec.ofNat 32 p
+  have hx := x.isLt
+  have hprime : prime.toNat = p := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  change (if x.ult (x - prime) then x else x - prime).toNat = _
+  rw [unsignedMin, BitVec.toNat_sub, hprime]
+  by_cases h : x.toNat < p
+  · rw [ite_eq_left h, Nat.mod_eq_of_lt (show 2 ^ 32 - p + x.toNat < 2 ^ 32 by omega)]
+    exact Nat.min_eq_left (by omega)
+  · rw [ite_eq_right h, show 2 ^ 32 - p + x.toNat = (x.toNat - p) + 2 ^ 32 by omega,
+      Nat.add_mod_right, Nat.mod_eq_of_lt (show x.toNat - p < 2 ^ 32 by omega)]
+    exact Nat.min_eq_right (by omega)
+
 theorem add_lane {p : Nat} {a b : Lanes32} (i : Fin 8)
-    (hp : p < 2 ^ 31) (ha : (a i).toNat < p) (hb : (b i).toNat < p) :
+    (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) (hb : (b i).toNat ≤ p) :
     (add p a b i).toNat =
       if (a i).toNat + (b i).toNat < p then (a i).toNat + (b i).toNat
       else (a i).toNat + (b i).toNat - p := by
-  let x := a i
-  let y := b i
-  let prime := BitVec.ofNat 32 p
-  change x.toNat < p at ha
-  change y.toNat < p at hb
-  have hprime : prime.toNat = p := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsum : (x + y).toNat = x.toNat + y.toNat :=
-    BitVec.toNat_add_of_lt (by omega)
-  change (if (x + y).ult (x + y - prime) then x + y else x + y - prime).toNat = _
-  rw [unsignedMin, BitVec.toNat_sub, hsum, hprime]
-  by_cases h : x.toNat + y.toNat < p
-  · rw [ite_eq_left h, Nat.mod_eq_of_lt (show 2 ^ 32 - p + (x.toNat + y.toNat) < 2 ^ 32 by omega)]
-    exact Nat.min_eq_left (by omega)
-  · rw [ite_eq_right h, show 2 ^ 32 - p + (x.toNat + y.toNat) =
-        (x.toNat + y.toNat - p) + 2 ^ 32 by omega, Nat.add_mod_right,
-      Nat.mod_eq_of_lt (show x.toNat + y.toNat - p < 2 ^ 32 by omega)]
-    exact Nat.min_eq_right (by omega)
+  rw [add, reduceWord_lane hp]
+  simp only [addEpi32, BitVec.toNat_add_of_lt (show (a i).toNat + (b i).toNat < 2 ^ 32 by omega)]
 
 theorem sub_lane {p : Nat} {a b : Lanes32} (i : Fin 8)
-    (hp : p < 2 ^ 31) (ha : (a i).toNat < p) (hb : (b i).toNat < p) :
+    (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) (hb : (b i).toNat ≤ p) :
     (sub p a b i).toNat =
       if (a i).toNat < (b i).toNat then (a i).toNat + p - (b i).toNat
       else (a i).toNat - (b i).toNat := by
   let x := a i
   let y := b i
   let prime := BitVec.ofNat 32 p
-  change x.toNat < p at ha
-  change y.toNat < p at hb
+  change x.toNat ≤ p at ha
+  change y.toNat ≤ p at hb
   have hprime : prime.toNat = p := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   change (if (x - y).ult (x - y + prime) then x - y else x - y + prime).toNat = _
@@ -113,11 +115,11 @@ private theorem signNonnegative (x y : BitVec 32) (hy : y.toNat < 2 ^ 31) :
     rw [ite_eq_right hy0, ite_eq_right hz]
 
 theorem neg_lane {p : Nat} {a : Lanes32} (i : Fin 8)
-    (hp : p < 2 ^ 31) (ha : (a i).toNat < p) :
+    (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) :
     (neg p a i).toNat = if (a i).toNat = 0 then 0 else p - (a i).toNat := by
   let x := a i
   let prime := BitVec.ofNat 32 p
-  change x.toNat < p at ha
+  change x.toNat ≤ p at ha
   have hprime : prime.toNat = p := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hle : x ≤ prime := BitVec.le_def.mpr (by omega)
@@ -125,13 +127,13 @@ theorem neg_lane {p : Nat} {a : Lanes32} (i : Fin 8)
   rw [signNonnegative (prime - x) x (by omega), BitVec.toNat_sub_of_le hle, hprime]
 
 theorem halve_lane {p : Nat} {a : Lanes32} (i : Fin 8)
-    (hp : p < 2 ^ 31) (ha : (a i).toNat < p) :
+    (hp : p < 2 ^ 31) (ha : (a i).toNat ≤ p) :
     (halve p a i).toNat =
       (a i).toNat / 2 + (if (a i).toNat % 2 = 0 then 0 else (p + 1) / 2) := by
   let x := a i
   let parity := x &&& (1 : BitVec 32)
   let half := BitVec.ofNat 32 ((p + 1) / 2)
-  change x.toNat < p at ha
+  change x.toNat ≤ p at ha
   have hparity : parity.toNat = x.toNat % 2 := by
     change (x &&& (1 : BitVec 32)).toNat = _
     simp
@@ -144,18 +146,18 @@ theorem halve_lane {p : Nat} {a : Lanes32} (i : Fin 8)
   rw [BitVec.toNat_add, hshift, signNonnegative half parity (by omega), hparity, hhalf]
   exact Nat.mod_eq_of_lt (by split <;> omega)
 
-private theorem pair_even (i : Fin 4) :
+theorem pair_even (i : Fin 4) :
     (⟨(even i).val / 2, by omega⟩ : Fin 4) = i := by
   apply Fin.ext
   simp [even]
 
-private theorem pair_odd (i : Fin 4) :
+theorem pair_odd (i : Fin 4) :
     (⟨(odd i).val / 2, by omega⟩ : Fin 4) = i := by
   apply Fin.ext
   simp only [odd]
   omega
 
-private theorem lowWord (a : Lanes64) (i : Fin 4) :
+theorem lowWord (a : Lanes64) (i : Fin 4) :
     (toLanes32 a (even i)).toNat = (a i).toNat % 2 ^ 32 := by
   unfold toLanes32
   rw [pair_even, BitVec.extractLsb'_toNat]
@@ -175,7 +177,7 @@ private theorem highWord (a : Lanes64) (i : Fin 4) :
 private theorem extendNat (x : BitVec 32) : (x.zeroExtend 64).toNat = x.toNat := by
   rw [BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth_of_le (by decide)]
 
-private theorem wideProduct (a b : Lanes32) (i : Fin 4) :
+theorem wideProduct (a b : Lanes32) (i : Fin 4) :
     (mulEpu32 a b i).toNat = (a (even i)).toNat * (b (even i)).toNat := by
   unfold mulEpu32
   have ha := (a (even i)).isLt
@@ -195,10 +197,10 @@ private theorem evenProductHigh {p mu : Nat} (hp : p < 2 ^ 32) (hm : mu < 2 ^ 32
   simp only [evenProduct, subEpi32, BitVec.toNat_sub, highWord, wideProduct, lowWord,
     splat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hp, Nat.mod_eq_of_lt hm, Nat.mod_mul_mod]
 
-private theorem maskEven : ∀ i : Fin 4, (0xaa : BitVec 8).getLsbD (even i).val = false := by
+theorem maskEven : ∀ i : Fin 4, (0xaa : BitVec 8).getLsbD (even i).val = false := by
   decide
 
-private theorem maskOdd : ∀ i : Fin 4, (0xaa : BitVec 8).getLsbD (odd i).val = true := by
+theorem maskOdd : ∀ i : Fin 4, (0xaa : BitVec 8).getLsbD (odd i).val = true := by
   decide
 
 private theorem unreducedEven (p mu : Nat) (a b : Lanes32) (i : Fin 4) :
@@ -255,7 +257,7 @@ theorem mul_lane {p mu : Nat} {a b : Lanes32} (i : Fin 8)
     congrArg (fun v : BitVec 32 => if v.ult (v + splat p i) then v else v + splat p i)
       hword.symm
   have hr := sub_lane (a := splat (t / 2 ^ 32)) (b := splat (u / 2 ^ 32)) i hp
-    (thWord.symm ▸ th) (uhWord.symm ▸ uh)
+    (thWord.symm ▸ th.le) (uhWord.symm ▸ uh.le)
   rw [hmul]
   simpa only [splat, thWord, uhWord] using hr
 
