@@ -3,6 +3,7 @@ import StarkFieldGen.Cert.Json
 import StarkFieldGen.Cert.Sha256
 import StarkFieldGen.Cert.Inputs
 import StarkFieldGen.Field.BabyBearExtensionData
+import StarkFieldGen.Field.KoalaBearExtensionData
 
 /-!
 # `lake exe manifest <outdir>`
@@ -113,22 +114,36 @@ def babyBearConstants : Lean.Json := Lean.Json.mkObj [
     ("twoAdicity", Lean.toJson BabyBear.twoAdicity),
     ("twoAdicGenerators", .arr (BabyBear.twoAdicGenerators.map (Lean.Json.str ∘ hexNat)).toArray)]
 
-private def extensionJson {degree w : ℕ} (data : BabyBear.ExtensionData degree w) : Json :=
+def koalaBearConstants : Lean.Json := Lean.Json.mkObj [
+    ("zero", hexNat KoalaBear.ZERO),
+    ("one", hexNat KoalaBear.ONE),
+    ("two", hexNat KoalaBear.TWO),
+    ("negOne", hexNat KoalaBear.NEG_ONE),
+    ("generator", hexNat KoalaBear.GENERATOR),
+    ("twoAdicity", Lean.toJson KoalaBear.twoAdicity),
+    ("twoAdicGenerators", .arr (KoalaBear.twoAdicGenerators.map (Lean.Json.str ∘ hexNat)).toArray)]
+
+private def extensionJson {p twoAdicity degree w : ℕ} (encode : ℕ → ℕ)
+    (data : Binomial.ExtensionData p twoAdicity degree w) : Json :=
   let coefficients (values : List ℕ) : Json :=
-    .arr (values.map (Json.str ∘ hexNat ∘ BabyBear.encode)).toArray
+    .arr (values.map (Json.str ∘ hexNat ∘ encode)).toArray
   .mkObj [
     ("degree", Lean.toJson degree),
-    ("w", hexNat (BabyBear.encode w)),
-    ("dthRoot", hexNat (BabyBear.encode data.dthRoot)),
+    ("w", hexNat (encode w)),
+    ("dthRoot", hexNat (encode data.dthRoot)),
     ("generator", coefficients data.generator.toList),
-    ("twoAdicity", Lean.toJson (BabyBear.twoAdicity + data.highTwoAdic.length)),
+    ("twoAdicity", Lean.toJson (twoAdicity + data.highTwoAdic.length)),
     ("highTwoAdic", .arr (data.highTwoAdic.map (fun (c, e) =>
       coefficients ((List.range degree).map fun i => if i = e then c else 0))).toArray),
     ("algebraId", s!"p3-power-basis-v1:X^{degree}-{w}")]
 
 def babyBearExtensions : Json :=
-  .arr #[extensionJson BabyBear.degreeFourData, extensionJson BabyBear.degreeFiveData,
-    extensionJson BabyBear.degreeEightData]
+  .arr #[extensionJson BabyBear.encode BabyBear.degreeFourData, extensionJson BabyBear.encode BabyBear.degreeFiveData,
+    extensionJson BabyBear.encode BabyBear.degreeEightData]
+
+def koalaBearExtensions : Json :=
+  .arr #[extensionJson KoalaBear.encode KoalaBear.degreeFourData,
+    extensionJson KoalaBear.encode KoalaBear.degreeEightData]
 
 end Manifest
 
@@ -159,7 +174,8 @@ def main (args : List String) : IO UInt32 := do
     ("inputsDigest", ← Inputs.digest configBytes),
     ("entries", .arr (irFiles.map fun (e, bytes) => entryJson e (Sha256.hexDigest bytes)).toArray)]
   let manifest := Lean.Json.mkObj (if config.isEmpty then fields
-    else fields ++ [("babyBearConstants", babyBearConstants), ("babyBearExtensions", babyBearExtensions)])
+    else fields ++ [("babyBearConstants", babyBearConstants), ("babyBearExtensions", babyBearExtensions),
+      ("koalaBearConstants", koalaBearConstants), ("koalaBearExtensions", koalaBearExtensions)])
   let outDir : System.FilePath := outDir
   IO.FS.createDirAll (outDir / "ir")
   for (e, bytes) in irFiles do

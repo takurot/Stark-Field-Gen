@@ -12,10 +12,11 @@ use std::process::ExitCode;
 use stark_field_gen::backend::{approve_packing, ApprovedBackend, Backend};
 use stark_field_gen::config::{valid_package_name, Architecture, Config};
 use stark_field_gen::manifest::{
-    bundled_babybear_mul, collate, hex_digest, Collated, CollatedCode, P0_REQUIRED,
+    bundled_babybear_mul, collate, hex_digest, Collated, CollatedCode, BABYBEAR_MUL,
+    KOALABEAR_MODULUS, P0_REQUIRED,
 };
 use stark_field_gen::print::{
-    configure_features, print_babybear_constants, print_crate, print_extensions, print_package,
+    configure_features, print_crate, print_extensions, print_montgomery_constants, print_package,
     print_packing, CONSTANT_TESTS,
 };
 
@@ -143,7 +144,7 @@ fn validate_or_verify(args: &[&str], verify: bool) -> Result<(), Error> {
     };
     let (input, config) = read_config(path)?;
     if verify {
-        verify::require_babybear(&config)?;
+        verify::require_supported_field(&config)?;
         let result = verify::run(input.as_bytes(), true)?;
         println!("{}", result.manifest);
     }
@@ -223,7 +224,7 @@ fn generate_configured(args: &[&str]) -> Result<(), Error> {
     let out = Path::new(out.ok_or_else(|| Error::config("--out is required"))?);
     let (input, config) =
         read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
-    verify::require_babybear(&config)?;
+    verify::require_supported_field(&config)?;
 
     let verified = verify::run(input.as_bytes(), false);
     write_configured(
@@ -254,7 +255,7 @@ fn write_configured(
             Some(verified.audit),
             Some(verified.lean_inputs),
         ),
-        Err(error) if allow_unverified => {
+        Err(error) if allow_unverified && config.field.modulus == BABYBEAR_MUL.modulus => {
             eprintln!(
                 "warning: generating unverified output after {}",
                 error.message
@@ -316,7 +317,7 @@ extern crate serde_json;
             );
         }
         lib.push_str("\npub mod packing;\n\n");
-        lib.push_str(&print_babybear_constants(&constants));
+        lib.push_str(&print_montgomery_constants(&constants));
         files.push(("src/constants_tests.rs", CONSTANT_TESTS.into()));
         files.extend(print_packing(&approved, &ops));
         files.extend(print_extensions(&extensions));
@@ -364,6 +365,9 @@ extern crate serde_json;
         ));
     }
     files.push(("README.md", readme));
+    if config.field.modulus == KOALABEAR_MODULUS {
+        specialize_koalabear(&mut files);
+    }
     let file_hashes = files
         .iter()
         .map(|(name, contents)| (*name, hex_digest(contents.as_bytes())))
@@ -405,4 +409,38 @@ extern crate serde_json;
     fs::rename(stage.path(), out).map_err(Error::environment)?;
     println!("wrote {} ({} file(s))", out.display(), files.len());
     Ok(())
+}
+
+fn specialize_koalabear(files: &mut [(&str, String)]) {
+    for (path, content) in files {
+        match *path {
+            "src/tests.rs" | "Cargo.toml" | "Cargo.lock" | "build.rs" => continue,
+            "README.md" => {
+                *content = content
+                    .replace("BabyBear scalar", "KoalaBear scalar")
+                    .replace("0.8.0 BabyBear.", "0.8.0 KoalaBear.");
+                continue;
+            }
+            "src/plonky3_tests.rs" => {
+                *content = content
+                    .replace(
+                        "(num_bigint::BigUint::from(2u32), 27)",
+                        "(num_bigint::BigUint::from(2u32), 24)",
+                    )
+                    .replace(
+                        "(num_bigint::BigUint::from(3u32), 1)",
+                        "(num_bigint::BigUint::from(127u32), 1)",
+                    )
+                    .replace("            (num_bigint::BigUint::from(5u32), 1),\n", "");
+            }
+            "src/plonky3_extension_tests.rs" => {
+                *content =
+                    content.replace("compare_extension!(degree_five_matches_upstream, 5);\n", "");
+            }
+            _ => {}
+        }
+        *content = content
+            .replace("BabyBear", "KoalaBear")
+            .replace("p3_baby_bear", "p3_koala_bear");
+    }
 }

@@ -51,7 +51,7 @@ pub fn run(args: &[&str]) -> Result<(), Error> {
     }
     let (input, config) =
         read_config(config_path.ok_or_else(|| Error::config("--config is required"))?)?;
-    verify::require_babybear(&config)?;
+    verify::require_supported_field(&config)?;
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let git = |args: &[&str]| {
         Command::new("git")

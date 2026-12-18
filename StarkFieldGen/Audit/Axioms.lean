@@ -182,7 +182,9 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
       csimpViolations env decls ++ certAxiomViolations ++
       certs.flatMap (walkViolations "cert" env ·) ++ registryWalk ++
       walkViolations "constants" env `StarkFieldGen.Manifest.babyBearConstants ++
-      walkViolations "extensions" env `StarkFieldGen.Manifest.babyBearExtensions
+      walkViolations "extensions" env `StarkFieldGen.Manifest.babyBearExtensions ++
+      walkViolations "constants" env `StarkFieldGen.Manifest.koalaBearConstants ++
+      walkViolations "extensions" env `StarkFieldGen.Manifest.koalaBearExtensions
   let violations := (check.run {}).1
   for v in violations do
     IO.eprintln s!"FAIL [{v.scope}] {v.decl}: {v.detail}"

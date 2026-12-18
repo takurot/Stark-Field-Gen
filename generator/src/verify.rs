@@ -7,8 +7,8 @@ use std::process::{Command, Output};
 use serde_json::Value;
 use stark_field_gen::config::{Architecture, Config};
 use stark_field_gen::manifest::{
-    collate_configured, configured_inputs_digest, hex_digest, BabyBearConstants, BabyBearExtension,
-    Collated, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
+    collate_configured, configured_inputs_digest, hex_digest, BinomialExtension, Collated,
+    MontgomeryConstants, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR, KOALABEAR_MODULUS,
 };
 
 pub struct Error {
@@ -43,14 +43,14 @@ pub struct Verified {
     pub revision: String,
     pub manifest: Value,
     pub ops: Vec<Collated>,
-    pub constants: BabyBearConstants,
-    pub extensions: Vec<BabyBearExtension>,
+    pub constants: MontgomeryConstants,
+    pub extensions: Vec<BinomialExtension>,
     pub audit: crate::provenance::AuditReport,
     pub lean_inputs: Value,
 }
 
-pub fn require_babybear(config: &Config) -> Result<(), Error> {
-    if config.field.modulus != BABYBEAR_MUL.modulus {
+pub fn require_supported_field(config: &Config) -> Result<(), Error> {
+    if ![BABYBEAR_MUL.modulus, KOALABEAR_MODULUS].contains(&config.field.modulus) {
         return Err(Error::verification(
             "no certificates are available for field.modulus",
         ));
@@ -184,20 +184,32 @@ fn read_verified(
     revision: &str,
     config: &[u8],
 ) -> Result<(Verified, Vec<u8>), Error> {
-    let mut required = BABYBEAR_SCALAR.to_vec();
-    required.extend_from_slice(BABYBEAR_PACKED);
+    let input = std::str::from_utf8(config).map_err(Error::config)?;
+    let modulus = Config::parse(input).map_err(Error::config)?.field.modulus;
+    let required: Vec<_> = BABYBEAR_SCALAR
+        .iter()
+        .chain(BABYBEAR_PACKED)
+        .map(|requirement| requirement.with_modulus(modulus))
+        .collect();
     let collated = collate_configured(output, repo, revision, &required, config)
         .map_err(Error::verification)?;
-    let constants = collated
-        .manifest
-        .baby_bear_constants
-        .ok_or_else(|| Error::verification("verified manifest is missing BabyBear constants"))?;
-    constants.check().map_err(Error::verification)?;
-    let extensions = collated
-        .manifest
-        .baby_bear_extensions
-        .ok_or_else(|| Error::verification("verified manifest is missing BabyBear extensions"))?;
-    BabyBearExtension::check_all(&extensions).map_err(Error::verification)?;
+    let (constants, extensions) = if modulus == KOALABEAR_MODULUS {
+        (
+            collated.manifest.koala_bear_constants,
+            collated.manifest.koala_bear_extensions,
+        )
+    } else {
+        (
+            collated.manifest.baby_bear_constants,
+            collated.manifest.baby_bear_extensions,
+        )
+    };
+    let constants = constants
+        .ok_or_else(|| Error::verification("verified manifest is missing field constants"))?;
+    constants.check(modulus).map_err(Error::verification)?;
+    let extensions = extensions
+        .ok_or_else(|| Error::verification("verified manifest is missing field extensions"))?;
+    BinomialExtension::check_all(&extensions, modulus).map_err(Error::verification)?;
     let axioms = fs::read(output.join("axioms.json")).map_err(Error::verification)?;
     let audit = crate::provenance::AuditReport::parse(&axioms, &collated.ops)
         .map_err(Error::verification)?;

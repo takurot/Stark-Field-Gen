@@ -31,13 +31,15 @@ pub struct Manifest {
     pub inputs_format: u32,
     pub inputs_digest: String,
     pub entries: Vec<Entry>,
-    pub baby_bear_constants: Option<BabyBearConstants>,
-    pub baby_bear_extensions: Option<Vec<BabyBearExtension>>,
+    pub baby_bear_constants: Option<MontgomeryConstants>,
+    pub baby_bear_extensions: Option<Vec<BinomialExtension>>,
+    pub koala_bear_constants: Option<MontgomeryConstants>,
+    pub koala_bear_extensions: Option<Vec<BinomialExtension>>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BabyBearConstants {
+pub struct MontgomeryConstants {
     pub zero: Hex,
     pub one: Hex,
     pub two: Hex,
@@ -47,19 +49,19 @@ pub struct BabyBearConstants {
     pub two_adic_generators: Vec<Hex>,
 }
 
-impl BabyBearConstants {
-    pub fn check(&self) -> Result<(), &'static str> {
-        if self.two_adicity != (BABYBEAR_MUL.modulus - 1).trailing_zeros() as usize
+impl MontgomeryConstants {
+    pub fn check(&self, modulus: u64) -> Result<(), &'static str> {
+        if self.two_adicity != (modulus - 1).trailing_zeros() as usize
             || self.two_adic_generators.len() != self.two_adicity + 1
         {
-            return Err("invalid BabyBear two-adic generator table length");
+            return Err("invalid field two-adic generator table length");
         }
         if [self.zero, self.one, self.two, self.neg_one, self.generator]
             .iter()
             .chain(&self.two_adic_generators)
-            .any(|value| value.0 >= BABYBEAR_MUL.modulus)
+            .any(|value| value.0 >= modulus)
         {
-            return Err("BabyBear constant falls outside the Montgomery representation");
+            return Err("field constant falls outside the Montgomery representation");
         }
         Ok(())
     }
@@ -67,7 +69,7 @@ impl BabyBearConstants {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BabyBearExtension {
+pub struct BinomialExtension {
     pub degree: usize,
     pub w: Hex,
     pub dth_root: Hex,
@@ -77,34 +79,37 @@ pub struct BabyBearExtension {
     pub algebra_id: String,
 }
 
-impl BabyBearExtension {
-    pub fn check_all(extensions: &[Self]) -> Result<(), &'static str> {
-        let expected = [(4, 11, 29), (5, 2, 27), (8, 11, 30)];
+impl BinomialExtension {
+    pub fn check_all(extensions: &[Self], modulus: u64) -> Result<(), &'static str> {
+        let expected: &[(usize, u64, usize)] = match modulus {
+            KOALABEAR_MODULUS => &[(4, 3, 26), (8, 3, 27)],
+            _ => &[(4, 11, 29), (5, 2, 27), (8, 11, 30)],
+        };
+        let base_adicity = (modulus - 1).trailing_zeros() as usize;
         if extensions.len() != expected.len() {
-            return Err("verified manifest must contain all BabyBear extensions");
+            return Err("verified manifest must contain all requested extensions");
         }
-        for (extension, (degree, w, adicity)) in extensions.iter().zip(expected) {
-            let modulus = BABYBEAR_MUL.modulus;
+        for (extension, &(degree, w, adicity)) in extensions.iter().zip(expected) {
             let encoded_w = (w << 32) % modulus;
             if extension.degree != degree
                 || extension.w.0 != encoded_w
                 || extension.two_adicity != adicity
                 || extension.generator.len() != degree
-                || extension.high_two_adic.len() != adicity - 27
+                || extension.high_two_adic.len() != adicity - base_adicity
                 || extension
                     .high_two_adic
                     .iter()
                     .any(|row| row.len() != degree)
                 || extension.algebra_id != format!("p3-power-basis-v1:X^{degree}-{w}")
             {
-                return Err("invalid BabyBear extension shape or basis identifier");
+                return Err("invalid field extension shape or basis identifier");
             }
             if std::iter::once(&extension.dth_root)
                 .chain(&extension.generator)
                 .chain(extension.high_two_adic.iter().flatten())
                 .any(|word| word.0 >= modulus)
             {
-                return Err("BabyBear extension coefficient is outside the Montgomery range");
+                return Err("extension coefficient is outside the Montgomery range");
             }
         }
         Ok(())
@@ -233,6 +238,8 @@ const MANIFEST_OBJECTS: &[&[&str]] = &[
     &["entries", "*", "consts", "*"],
     &["babyBearConstants"],
     &["babyBearExtensions", "*"],
+    &["koalaBearConstants"],
+    &["koalaBearExtensions", "*"],
 ];
 const IR_OBJECTS: &[&[&str]] = &[
     &[],
@@ -255,6 +262,10 @@ pub struct Requirement {
 }
 
 impl Requirement {
+    pub fn with_modulus(self, modulus: u64) -> Self {
+        Self { modulus, ..self }
+    }
+
     const fn recipe(op: &'static str, recipe: ScalarRecipeKind) -> Self {
         Self {
             op,
@@ -293,6 +304,8 @@ impl fmt::Display for Requirement {
         )
     }
 }
+
+pub const KOALABEAR_MODULUS: u64 = 0x7f00_0001;
 
 pub const BABYBEAR_MUL: Requirement = Requirement {
     op: "mul",

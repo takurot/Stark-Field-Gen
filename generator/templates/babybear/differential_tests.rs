@@ -2,8 +2,7 @@ use crate::*;
 use proptest::prelude::*;
 
 const P: u128 = MODULUS as u128;
-// The inverse of 2^32 modulo the BabyBear prime.
-const MONTGOMERY_INVERSE: u128 = 943_718_400;
+use crate::tests::R_INV as MONTGOMERY_INVERSE;
 
 fn decode(word: u32) -> u128 {
     u128::from(word) * MONTGOMERY_INVERSE % P
@@ -133,12 +132,12 @@ fn montgomery_boundary_arithmetic() {
 fn fixed_canonical_vectors() {
     assert_eq!(
         as_canonical_u32(add(from_i32(-1), from_i32(-1))),
-        2_013_265_919
+        MODULUS - 2
     );
-    assert_eq!(as_canonical_u32(sub(0, from_u32(2))), 2_013_265_919);
+    assert_eq!(as_canonical_u32(sub(0, from_u32(2))), MODULUS - 2);
     assert_eq!(as_canonical_u32(mul(from_i32(-1), from_i32(-1))), 1);
     assert_eq!(as_canonical_u32(square(from_u32(12345))), 152_399_025);
-    assert_eq!(as_canonical_u32(halve(ONE)), 1_006_632_961);
+    assert_eq!(as_canonical_u32(halve(ONE)), MODULUS.div_ceil(2));
 }
 
 #[test]
