@@ -101,11 +101,13 @@ jobs:
           export SFG_EXPECT_PACKING_WIDTH=1 SFG_EXPECT_BACKEND=fallback RUSTFLAGS='-C target-feature=+avx,-avx2'
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib \
             -- packing::tests::selected_width_and_montgomery_range --exact
-          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib
+          cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib | tee target/native-fallback.log
+          grep -F "test packing::differential_tests::packed_differential ... ok" target/native-fallback.log
           export SFG_EXPECT_PACKING_WIDTH=8 SFG_EXPECT_BACKEND=avx2 RUSTFLAGS='-C target-feature=+avx2'
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib \
             -- packing::tests::selected_width_and_montgomery_range --exact
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib | tee target/native-avx2.log
+          grep -F 'test packing::differential_tests::packed_differential ... ok' target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-avx2.log
           grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/native-avx2.log
       - name: Compile a consumer pinned to p3-field 0.8.0
@@ -166,6 +168,7 @@ jobs:
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib \
             -- packing::tests::selected_width_and_montgomery_range --exact
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib | tee target/native-neon.log
+          grep -F 'test packing::differential_tests::packed_differential ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/native-neon.log
 
