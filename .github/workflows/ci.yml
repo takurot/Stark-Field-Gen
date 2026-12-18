@@ -166,7 +166,8 @@ jobs:
           cargo run --locked -- generate --config target/koalabear-native.toml \
             --conformance-dir target/conformance --out target/native-koalabear
           jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-koalabear/PROVENANCE.json
-          cargo test --locked --features plonky3 --manifest-path target/native-koalabear/Cargo.toml --lib \
+          CARGO_TARGET_DIR="$PWD/target/koalabear-native-build" \
+            cargo test --locked --features plonky3 --manifest-path target/native-koalabear/Cargo.toml --lib \
             | tee target/koala-avx2.log
           grep -F 'test packing::differential_tests::packed_differential ... ok' target/koala-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/koala-avx2.log
@@ -185,7 +186,8 @@ jobs:
           cargo run --locked -- generate --config target/mersenne31-native.toml \
             --conformance-dir target/conformance --out target/native-mersenne31
           jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-mersenne31/PROVENANCE.json
-          cargo test --locked --manifest-path target/native-mersenne31/Cargo.toml --lib \
+          CARGO_TARGET_DIR="$PWD/target/mersenne31-native-build" \
+            cargo test --locked --manifest-path target/native-mersenne31/Cargo.toml --lib \
             | tee target/mersenne31-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/mersenne31-avx2.log
           grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/mersenne31-avx2.log
