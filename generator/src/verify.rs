@@ -56,11 +56,6 @@ pub struct Verified {
 }
 
 pub fn require_supported_field(config: &Config) -> Result<(), Error> {
-    if config.field.modulus == MERSENNE31_MODULUS && config.integrations.generate_benches {
-        return Err(Error::verification(
-            "generate_benches is unavailable for Mersenne31",
-        ));
-    }
     if ![BABYBEAR_MUL.modulus, KOALABEAR_MODULUS, MERSENNE31_MODULUS]
         .contains(&config.field.modulus)
     {

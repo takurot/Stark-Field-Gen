@@ -6,6 +6,11 @@ if [[ $# != 2 || ${RUSTFLAGS:-} != *'-C target-cpu='* ]]; then
     exit 2
 fi
 : "${SFG_BENCH_BACKEND:?set the expected backend}"
+field=${SFG_BENCH_FIELD:-babybear}
+case "$field" in
+    babybear|koalabear|mersenne31) ;;
+    *) printf 'Unknown benchmark field %s\n' "$field" >&2; exit 2 ;;
+esac
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 mkdir -p "$2"
@@ -20,5 +25,5 @@ printf '%s\n' "$cpu" "$(rustc --version)" "$RUSTFLAGS" > "$out/environment.txt"
 export CARGO_TARGET_DIR="$out/target"
 export CRITERION_HOME="$CARGO_TARGET_DIR/criterion"
 cargo bench --locked --jobs 1 --features plonky3 --manifest-path "$1/Cargo.toml" \
-    --bench babybear | tee "$out/criterion.log"
-python3 "$script_dir/report-babybear-bench.py" "$out" | tee "$out/result.md"
+    --bench "$field" | tee "$out/criterion.log"
+python3 "$script_dir/report-babybear-bench.py" "$out" "$field" | tee "$out/result.md"

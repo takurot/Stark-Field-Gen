@@ -37,7 +37,7 @@ def PackedRecipeKind.neonInstructions : PackedRecipeKind → List String
 
 def PackedRecipeKind.mersenneAvx2Instructions : PackedRecipeKind → List String
   | .mul | .square => ["add_epi32", "and_si256", "blend_epi32_aa", "min_epu32",
-      "movehdup_ps", "mul_epu32", "slli_epi64_32", "srli_epi64_31", "sub_epi32"]
+      "movehdup_ps", "mul_epu32", "slli_epi64_31", "srli_epi64_31", "sub_epi32"]
   | kind => kind.avx2Instructions
 
 def PackedRecipeKind.mersenneNeonInstructions : PackedRecipeKind → List String
@@ -159,8 +159,11 @@ def mersenneAvx2Correct : PackedRecipeKind → Prop
   | .add => MersenneBinary BitVec.toNat Mersenne31.AVX2.add Mersenne31.add
   | .sub => MersenneBinary BitVec.toNat Mersenne31.AVX2.sub Mersenne31.sub
   | .neg => MersenneUnary BitVec.toNat Mersenne31.AVX2.neg Mersenne31.neg
-  | .mul => MersenneBinary BitVec.toNat Mersenne31.AVX2.mul Mersenne31.mul
-  | .square => MersenneUnary BitVec.toNat Mersenne31.AVX2.square Mersenne31.square
+  | .mul => ∀ a b i, (∀ j, (a j).toNat ∈ Mersenne31.V) → (b i).toNat ∈ Mersenne31.V →
+    Mersenne31.Equivalent (Mersenne31.AVX2.mul a b i).toNat
+      (Mersenne31.mul (a i).toNat (b i).toNat)
+  | .square => ∀ a i, (∀ j, (a j).toNat ∈ Mersenne31.V) →
+    Mersenne31.Equivalent (Mersenne31.AVX2.square a i).toNat (Mersenne31.square (a i).toNat)
   | .halve => MersenneUnary BitVec.toNat Mersenne31.AVX2.halve Mersenne31.halve
   | .interleave => PackedInterleave Interleave.avx2
 

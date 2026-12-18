@@ -10,10 +10,20 @@ def Equivalent (a b : ℕ) : Prop := a ∈ V ∧ b ∈ V ∧ interp a = interp b
 
 theorem equiv_self {a : ℕ} (ha : a ∈ V) : Equivalent a a := ⟨ha, ha, rfl⟩
 
-private theorem reduce_add {a b : ℕ} :
-    (if a + b < p then a + b else a + b - p) = add a b := by
-  unfold add reduceSum
-  by_cases h : a + b < p <;> simp [h, Nat.not_le_of_lt, Nat.le_of_not_gt]
+private theorem reduce_equiv {n : ℕ} (h : reduceSum n ∈ V) :
+    Equivalent (if n < p then n else n - p) (reduceSum n) := by
+  by_cases heq : n = p
+  · subst n
+    simp only [lt_irrefl, ite_false, Nat.sub_self, reduceSum]
+    refine ⟨by decide, by decide, ?_⟩
+    simp only [interp_eq_cast, ZMod.natCast_self, Nat.cast_zero]
+  · have he : (if n < p then n else n - p) = reduceSum n := by
+      by_cases hn : n < p
+      · simp [reduceSum, hn, Nat.not_lt_of_ge hn.le]
+      · have hp : p < n := by omega
+        simp [reduceSum, hn, hp]
+    rw [he]
+    exact equiv_self h
 
 private theorem reduce_sub {a b : ℕ} :
     (if a < b then a + p - b else a - b) = sub a b := by
@@ -33,71 +43,115 @@ private theorem neg_equiv {a : ℕ} (ha : a ∈ V) :
 namespace AVX2
 
 open IR.AVX2
-open Monty.AVX2 (add_lane sub_lane neg_lane halve_lane lowWord wideProduct maskEven maskOdd pair_even pair_odd reduceWord reduceWord_lane)
+open Monty.AVX2 (add_lane sub_lane neg_lane halve_lane lowWord highWord wideProduct
+  maskEven maskOdd pair_even pair_odd reduceWord reduceWord_lane)
 
 def add := Monty.AVX2.add p
 def sub := Monty.AVX2.sub p
 def neg := Monty.AVX2.neg p
 def halve := Monty.AVX2.halve p
 
-private def fold (words : Lanes64) : Lanes32 :=
-  let lo := andSi256 (toLanes32 words) (fun _ => BitVec.ofNat 32 p)
-  let hi := toLanes32 (srliEpi64 31 words)
-  addEpi32 lo hi
+private def oddProducts (a b : Lanes32) : Lanes64 :=
+  mulEpu32 (toLanes32 (srliEpi64 31 (toLanes64 a))) (movehdupPs b)
 
-def mul (a b : Lanes32) : Lanes32 :=
-  let even := fold (mulEpu32 a b)
-  let odd := fold (mulEpu32 (movehdupPs a) (movehdupPs b))
-  let folded := blendEpi32 0xaa even (slliEpi64By32 odd)
-  reduceWord p folded
+private def folded (a b : Lanes32) : Lanes32 :=
+  let evenWords := mulEpu32 a b
+  let oddWords := oddProducts a b
+  let lo := blendEpi32 0xaa (toLanes32 evenWords) (toLanes32 (slliEpi64 31 oddWords))
+  let hi := blendEpi32 0xaa (toLanes32 (srliEpi64 31 evenWords)) (toLanes32 oddWords)
+  addEpi32 (andSi256 lo (fun _ => BitVec.ofNat 32 p)) hi
+
+def mul (a b : Lanes32) : Lanes32 := reduceWord p (folded a b)
 
 def square (a : Lanes32) : Lanes32 := mul a a
 
-private theorem fold_even (words : Lanes64) (i : Fin 4) (h : (words i).toNat ≤ p * p) :
-    (fold words (even i)).toNat = (words i).toNat % radix + (words i).toNat / radix := by
-  have hhi : (words i).toNat / radix ≤ p :=
-    (Nat.div_le_div_right h).trans (by decide)
-  have hlo : (words i).toNat % radix ≤ p := Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
-  simp only [fold, addEpi32, BitVec.toNat_add, andSi256, BitVec.toNat_and, lowWord,
-    srliEpi64, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  rw [show (BitVec.ofNat 32 p).toNat = 2 ^ 31 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod]
-  have hradix : radix = 2 ^ 31 := rfl
-  rw [← hradix, Nat.mod_mod_of_dvd _ (by decide : radix ∣ 2 ^ 32)]
-  rw [Nat.mod_eq_of_lt (show (words i).toNat / radix < 2 ^ 32 from hhi.trans_lt (by decide))]
-  exact Nat.mod_eq_of_lt ((Nat.add_le_add hlo hhi).trans_lt (by decide))
+private theorem extractDoubledOdd (lo hi : BitVec 32) (h : lo.ult 0x80000000 = true) :
+    ((((hi.zeroExtend 64 <<< 32) ||| lo.zeroExtend 64) >>> 31).extractLsb' 0 32) =
+      hi <<< 1 := by
+  have ht : lo.toNat < 2 ^ 31 := by simpa [BitVec.ult_eq_decide] using h
+  have htop : lo.getLsbD 31 = false := by
+    rw [← BitVec.testBit_toNat]
+    exact Nat.testBit_lt_two_pow ht
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hiBound
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or,
+    BitVec.getLsbD_shiftLeft, BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth,
+    Nat.zero_add, hiBound, decide_true, Bool.true_and]
+  by_cases hz : i = 0
+  · subst i
+    simp [htop, ← BitVec.getLsbD_eq_getElem]
+  · have hidx : 31 + i - 32 = i - 1 := by omega
+    have hlo := BitVec.getLsbD_of_ge lo (31 + i) (by omega)
+    simp [show ¬ i < 1 by omega, show 31 + i < 64 by omega,
+      show ¬ 31 + i < 32 by omega, hidx, show i - 1 < 64 by omega, hlo]
+
+private theorem oddProducts_nat (a b : Lanes32) (j : Fin 4)
+    (he : (a (even j)).toNat ∈ V) (ho : (a (odd j)).toNat ∈ V) :
+    (oddProducts a b j).toNat = 2 * ((a (odd j)).toNat * (b (odd j)).toNat) := by
+  rw [oddProducts, wideProduct]
+  simp only [movehdupPs, pair_even, toLanes32, srliEpi64, toLanes64, show (even j).val % 2 = 0 by simp [even], Nat.mul_zero]
+  have h : (a (even j)).ult 0x80000000 = true := by
+    simpa [BitVec.ult_eq_decide, V, radix] using he
+  rw [extractDoubledOdd _ _ h, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by
+    have := le_modulus ho
+    change (a (odd j)).toNat * 2 < 4294967296
+    change (a (odd j)).toNat ≤ 2147483647 at this
+    omega)]
+  ac_rfl
+
+private theorem oddLow (words : Lanes64) (j : Fin 4) :
+    (toLanes32 (slliEpi64 31 words) (odd j)).toNat = ((words j).toNat / 2) % 2 ^ 32 := by
+  simp only [toLanes32, pair_odd, slliEpi64, show (odd j).val % 2 = 1 by simp only [odd]; omega, Nat.mul_one]
+  have h (x : BitVec 64) : ((x <<< 31).extractLsb' 32 32) = (x >>> 1).extractLsb' 0 32 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft,
+      Nat.zero_add, hi, decide_true, Bool.true_and, show 32 + i < 64 by omega,
+      show ¬ 32 + i < 31 by omega, decide_false, Bool.not_false, show 32 + i - 31 = 1 + i by omega]
+  rw [h, BitVec.extractLsb'_toNat, BitVec.toNat_ushiftRight]
+  simp [Nat.shiftRight_eq_div_pow]
+
+private theorem foldWords (lo hi : BitVec 32) (x : ℕ) (hx : x ≤ p * p)
+    (hlo : lo.toNat = x % 2 ^ 32) (hhi : hi.toNat = x / radix) :
+    (((lo &&& BitVec.ofNat 32 p) + hi).toNat) = x % radix + x / radix := by
+  have hlim : x / radix ≤ p := (Nat.div_le_div_right hx).trans (by decide)
+  simp only [BitVec.toNat_add, BitVec.toNat_and, hlo, hhi]
+  rw [show (BitVec.ofNat 32 p).toNat = 2 ^ 31 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod]
+  change ((x % 2 ^ 32) % radix + x / radix) % 2 ^ 32 = _
+  rw [Nat.mod_mod_of_dvd _ (by decide : radix ∣ 2 ^ 32)]
+  have hlo_bound : x % radix ≤ p := le_modulus (Nat.mod_lt _ (by decide))
+  exact Nat.mod_eq_of_lt ((Nat.add_le_add hlo_bound hlim).trans_lt (by decide))
 
 private theorem fold_lane (a b : Lanes32) (i : Fin 8)
-    (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
-    let x := (a i).toNat * (b i).toNat
-    (blendEpi32 0xaa (fold (mulEpu32 a b))
-      (slliEpi64By32 (fold (mulEpu32 (movehdupPs a) (movehdupPs b)))) i).toNat =
-        x % radix + x / radix := by
-  have hmul := Nat.mul_le_mul (le_modulus ha) (le_modulus hb)
+    (ha : ∀ j, (a j).toNat ∈ V) (hb : (b i).toNat ∈ V) :
+    (folded a b i).toNat = ((a i).toNat * (b i).toNat) % radix +
+      ((a i).toNat * (b i).toNat) / radix := by
+  have hmul := Nat.mul_le_mul (le_modulus (ha i)) (le_modulus hb)
   let j : Fin 4 := ⟨i.val / 2, by omega⟩
   by_cases hj : i.val % 2 = 0
   · have hi : i = even j := Fin.ext (by simp only [even, j]; omega)
     rw [hi] at hmul ⊢
-    simp only [blendEpi32, maskEven, Bool.false_eq_true, ite_false]
-    rw [fold_even _ j (by rwa [wideProduct]), wideProduct]
+    simp only [folded, addEpi32, andSi256, blendEpi32, maskEven, Bool.false_eq_true, ite_false]
+    apply foldWords _ _ _ hmul
+    · rw [lowWord, wideProduct]
+    · rw [lowWord, srliEpi64, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, wideProduct]
+      exact Nat.mod_eq_of_lt ((Nat.div_le_div_right hmul).trans_lt (by decide))
   · have hi : i = odd j := Fin.ext (by simp only [odd, j]; omega)
     rw [hi] at hmul ⊢
-    have hpar : (odd j).val % 2 ≠ 0 := by simp only [odd]; omega
-    simp only [blendEpi32, maskOdd, ite_true, slliEpi64By32, hpar, ite_false, pair_odd]
-    rw [fold_even _ j (by simpa only [wideProduct, movehdupPs, pair_even] using hmul)]
-    simp only [wideProduct, movehdupPs, pair_even]
-
-private theorem mul_lane (a b : Lanes32) (i : Fin 8)
-    (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
-    (mul a b i).toNat = Mersenne31.mul (a i).toNat (b i).toNat := by
-  rw [mul, reduceWord_lane (by decide), fold_lane a b i ha hb]
-  exact reduce_add
+    simp only [folded, addEpi32, andSi256, blendEpi32, maskOdd, ite_true]
+    apply foldWords _ _ _ hmul
+    · rw [oddLow, oddProducts_nat a b j (ha _) (ha _)]
+      omega
+    · rw [highWord, oddProducts_nat a b j (ha _) (ha _)]
+      change (2 * ((a (odd j)).toNat * (b (odd j)).toNat)) / 4294967296 =
+        ((a (odd j)).toNat * (b (odd j)).toNat) / 2147483648
+      omega
 
 theorem add_equivalent (a b : Lanes32) (i : Fin 8)
     (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
     Equivalent (add a b i).toNat (Mersenne31.add (a i).toNat (b i).toNat) := by
-  rw [add, add_lane i (by decide) (le_modulus ha) (le_modulus hb), reduce_add]
-  exact equiv_self (add_correct ha hb).1
+  rw [add, add_lane i (by decide) (le_modulus ha) (le_modulus hb)]
+  exact reduce_equiv (add_correct ha hb).1
 
 theorem sub_equivalent (a b : Lanes32) (i : Fin 8)
     (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
@@ -111,14 +165,14 @@ theorem neg_equivalent (a : Lanes32) (i : Fin 8) (ha : (a i).toNat ∈ V) :
   exact neg_equiv ha
 
 theorem mul_equivalent (a b : Lanes32) (i : Fin 8)
-    (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
+    (ha : ∀ j, (a j).toNat ∈ V) (hb : (b i).toNat ∈ V) :
     Equivalent (mul a b i).toNat (Mersenne31.mul (a i).toNat (b i).toNat) := by
-  rw [mul_lane a b i ha hb]
-  exact equiv_self (mul_correct ha hb).1
+  rw [mul, reduceWord_lane (by decide), fold_lane a b i ha hb]
+  exact reduce_equiv (mul_correct (ha i) hb).1
 
-theorem square_equivalent (a : Lanes32) (i : Fin 8) (ha : (a i).toNat ∈ V) :
+theorem square_equivalent (a : Lanes32) (i : Fin 8) (ha : ∀ j, (a j).toNat ∈ V) :
     Equivalent (square a i).toNat (Mersenne31.square (a i).toNat) :=
-  mul_equivalent a a i ha ha
+  mul_equivalent a a i ha (ha i)
 
 theorem halve_equivalent (a : Lanes32) (i : Fin 8) (ha : (a i).toNat ∈ V) :
     Equivalent (halve a i).toNat (Mersenne31.halve (a i).toNat) := by
@@ -190,17 +244,11 @@ private theorem fold_lane (a b : Lanes) (i : Fin 4)
   rw [hhigh, hproduct, ← UInt32.ofNat_mul, hword, UInt32.add_sub_cancel]
   exact UInt32.toNat_ofNat_of_lt' ((mul_fold_fits_u32 ha hb).trans_lt (by decide))
 
-private theorem mul_lane (a b : Lanes) (i : Fin 4)
-    (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
-    (mul a b i).toNat = Mersenne31.mul (a i).toNat (b i).toNat := by
-  rw [mul, reduceWord_lane (by decide), fold_lane a b i ha hb]
-  exact reduce_add
-
 theorem add_equivalent (a b : Lanes) (i : Fin 4)
     (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
     Equivalent (add a b i).toNat (Mersenne31.add (a i).toNat (b i).toNat) := by
-  rw [add, add_lane i (by decide) (le_modulus ha) (le_modulus hb), reduce_add]
-  exact equiv_self (add_correct ha hb).1
+  rw [add, add_lane i (by decide) (le_modulus ha) (le_modulus hb)]
+  exact reduce_equiv (add_correct ha hb).1
 
 theorem sub_equivalent (a b : Lanes) (i : Fin 4)
     (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
@@ -216,8 +264,8 @@ theorem neg_equivalent (a : Lanes) (i : Fin 4) (ha : (a i).toNat ∈ V) :
 theorem mul_equivalent (a b : Lanes) (i : Fin 4)
     (ha : (a i).toNat ∈ V) (hb : (b i).toNat ∈ V) :
     Equivalent (mul a b i).toNat (Mersenne31.mul (a i).toNat (b i).toNat) := by
-  rw [mul_lane a b i ha hb]
-  exact equiv_self (mul_correct ha hb).1
+  rw [mul, reduceWord_lane (by decide), fold_lane a b i ha hb]
+  exact reduce_equiv (mul_correct ha hb).1
 
 theorem square_equivalent (a : Lanes) (i : Fin 4) (ha : (a i).toNat ∈ V) :
     Equivalent (square a i).toNat (Mersenne31.square (a i).toNat) :=

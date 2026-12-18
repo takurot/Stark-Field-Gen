@@ -103,8 +103,10 @@ fn print_mersenne_scalar(c: &Collated) -> String {
         "add" => {
             r#"#[inline]
 pub fn add(a: u32, b: u32) -> u32 {
-    let sum = a + b;
-    if sum >= MODULUS { sum - MODULUS } else { sum }
+    // Each input is at most MODULUS. Signed overflow means the sum is greater than MODULUS.
+    let (sum, overflow) = (a as i32).overflowing_add(b as i32);
+    let sum = sum as u32;
+    if overflow { sum.wrapping_sub(MODULUS) } else { sum }
 }
 "#
         }
@@ -517,6 +519,12 @@ pub fn configure_features(toml: &mut String, integrations: &Integrations) {
     }
 }
 
+fn print_plonky3_tests(body: &str, field: &str) -> String {
+    let packing =
+        include_str!("../templates/plonky3_packing_tests.rs").replace("__sfg_field", field);
+    format!("{body}\n{packing}")
+}
+
 pub fn print_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
@@ -542,7 +550,10 @@ pub fn print_packing(
         ),
         (
             "src/plonky3_tests.rs",
-            include_str!("../templates/babybear/plonky3_tests.rs").into(),
+            print_plonky3_tests(
+                include_str!("../templates/babybear/plonky3_tests.rs"),
+                "BabyBear",
+            ),
         ),
     ];
     if let Some(build) = build {
@@ -598,7 +609,10 @@ pub fn print_mersenne_packing(
         ),
         (
             "src/plonky3_tests.rs",
-            include_str!("../templates/mersenne31/plonky3_tests.rs").into(),
+            print_plonky3_tests(
+                include_str!("../templates/mersenne31/plonky3_tests.rs"),
+                "Mersenne31",
+            ),
         ),
         (
             "src/plonky3_extension.rs",

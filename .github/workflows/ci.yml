@@ -161,11 +161,13 @@ jobs:
           set -o pipefail
           sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
+            -e 's/^generate_benches = false/generate_benches = true/' \
             examples/koalabear-fallback.toml > target/koalabear-native.toml
           cargo run --locked -- generate --config target/koalabear-native.toml \
             --conformance-dir target/conformance --out target/native-koalabear
           jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-koalabear/PROVENANCE.json
-          cargo test --locked --features plonky3 --manifest-path target/native-koalabear/Cargo.toml --lib \
+          CARGO_TARGET_DIR="$PWD/target/koalabear-native-build" \
+            cargo test --locked --features plonky3 --manifest-path target/native-koalabear/Cargo.toml --lib \
             | tee target/koala-avx2.log
           grep -F 'test packing::differential_tests::packed_differential ... ok' target/koala-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/koala-avx2.log
@@ -179,17 +181,26 @@ jobs:
           set -o pipefail
           sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
+            -e 's/^generate_benches = false/generate_benches = true/' \
             examples/mersenne31-fallback.toml > target/mersenne31-native.toml
           cargo run --locked -- generate --config target/mersenne31-native.toml \
             --conformance-dir target/conformance --out target/native-mersenne31
           jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-mersenne31/PROVENANCE.json
-          cargo test --locked --manifest-path target/native-mersenne31/Cargo.toml --lib \
+          CARGO_TARGET_DIR="$PWD/target/mersenne31-native-build" \
+            cargo test --locked --manifest-path target/native-mersenne31/Cargo.toml --lib \
             | tee target/mersenne31-avx2.log
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/mersenne31-avx2.log
           grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/mersenne31-avx2.log
           grep -F 'test packing::plonky3_extension_tests::degree_three_matches_upstream ... ok' target/mersenne31-avx2.log
       - name: Audit reproducibility and isolation
         run: scripts/check-audit.sh target/debug/stark-field-gen target/babybear-native.toml target/conformance
+      - name: Audit KoalaBear and Mersenne31 reproduction
+        run: |
+          for field in koalabear mersenne31; do
+            target/debug/stark-field-gen audit --crate "target/native-$field" \
+              --config "target/$field-native.toml" --generator-rev "$(git rev-parse HEAD)" \
+              --conformance-dir target/conformance
+          done
       - name: Compile a consumer pinned to p3-field 0.8.0
         env:
           RUSTFLAGS: -C target-feature=+avx2
@@ -203,6 +214,7 @@ jobs:
 
           [dependencies]
           verified-babybear = { path = "../native-babybear" }
+          verified-koalabear = { path = "../native-koalabear" }
           verified-mersenne31 = { path = "../native-mersenne31" }
           p3-field = "=0.8.0"
 
@@ -211,6 +223,7 @@ jobs:
           cat > target/p3-consumer/src/lib.rs <<'EOF'
           use p3_field::{PackedFieldPow2, PrimeField32, TwoAdicField};
           use verified_babybear::packing::BabyBear;
+          use verified_koalabear::packing::KoalaBear;
           use verified_mersenne31::packing::Mersenne31;
           use p3_field::extension::BinomiallyExtendable;
 
@@ -222,6 +235,7 @@ jobs:
 
           pub fn verify_adapter() {
               require_field::<BabyBear>();
+              require_field::<KoalaBear>();
               require_cubic::<Mersenne31>();
           }
           EOF
@@ -243,6 +257,7 @@ jobs:
             target/native-koalabear/build.rs
             target/native-koalabear/Cargo.*
             target/native-koalabear/src/
+            target/native-koalabear/benches/
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
@@ -252,6 +267,7 @@ jobs:
             target/native-mersenne31/build.rs
             target/native-mersenne31/Cargo.*
             target/native-mersenne31/src/
+            target/native-mersenne31/benches/
           if-no-files-found: error
 
   generated-neon:
@@ -312,45 +328,48 @@ jobs:
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/mersenne31-neon.log
           grep -F 'test packing::plonky3_extension_tests::degree_three_matches_upstream ... ok' target/mersenne31-neon.log
 
-  babybear-exhaustive:
+  exhaustive-unary:
     needs: lean
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        field: [babybear, koalabear, mersenne31]
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: generated-native-babybear
-          path: target/native-babybear
+          name: generated-native-${{ matrix.field }}
+          path: target/native-${{ matrix.field }}
       - run: rustup show active-toolchain || rustup toolchain install
-      - name: Exhaustively check generated BabyBear scalar unary operations
+      - name: Exhaustively check generated scalar unary operations
         env:
+          FIELD: ${{ matrix.field }}
           SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}
         run: |
           set -o pipefail
-          cargo build --locked --release --no-default-features --lib \
-            --manifest-path target/native-babybear/Cargo.toml
-          lib=target/native-babybear/target/release
+          crate="target/native-$FIELD"
+          cargo build --locked --release --no-default-features --lib --manifest-path "$crate/Cargo.toml"
+          lib="$crate/target/release"
           rustc --edition 2021 -C opt-level=3 -L "dependency=$lib/deps" \
-            --extern "verified_babybear=$lib/libverified_babybear.rlib" \
-            scripts/check-babybear-unary.rs -o target/check-babybear-unary
-          target/check-babybear-unary "$SHARD" "$SHARDS" \
-            | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/babybear-unary-$SHARD.txt"
+            --extern "verified_field=$lib/libverified_${FIELD}.rlib" \
+            scripts/check-31-bit-unary.rs -o target/check-31-bit-unary
+          target/check-31-bit-unary "$FIELD" "$SHARD" 16 \
+            | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/$FIELD-unary-$SHARD.txt"
       - uses: actions/upload-artifact@v7
         with:
-          name: babybear-unary-${{ matrix.shard }}
-          path: ${{ runner.temp }}/babybear-unary-${{ matrix.shard }}.txt
+          name: ${{ matrix.field }}-unary-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.field }}-unary-${{ matrix.shard }}.txt
           if-no-files-found: error
 
-  babybear-benchmark:
+  benchmark:
     needs: lean
     strategy:
       fail-fast: false
       matrix:
+        field: [babybear, koalabear, mersenne31]
+        backend: [avx2, neon, fallback]
         include:
           - backend: avx2
             runner: ubuntu-latest
@@ -366,29 +385,30 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: generated-native-babybear
-          path: target/native-babybear
+          name: generated-native-${{ matrix.field }}
+          path: target/native-${{ matrix.field }}
       - run: rustup show active-toolchain || rustup toolchain install
-      - name: Measure median BabyBear throughput
+      - name: Measure median throughput
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
           SFG_BENCH_BACKEND: ${{ matrix.backend }}
-        run: scripts/bench-babybear.sh target/native-babybear target/babybear-benchmark
+          SFG_BENCH_FIELD: ${{ matrix.field }}
+        run: scripts/bench-babybear.sh "target/native-$SFG_BENCH_FIELD" target/benchmark
       - name: Publish throughput and gate results
         if: always()
         run: |
-          if test -f target/babybear-benchmark/result.md; then
-            cat target/babybear-benchmark/result.md >> "$GITHUB_STEP_SUMMARY"
+          if test -f target/benchmark/result.md; then
+            cat target/benchmark/result.md >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: babybear-benchmark-${{ matrix.backend }}-${{ github.run_attempt }}
+          name: ${{ matrix.field }}-benchmark-${{ matrix.backend }}-${{ github.run_attempt }}
           path: |
-            target/babybear-benchmark/environment.txt
-            target/babybear-benchmark/criterion.log
-            target/babybear-benchmark/result.md
-            target/babybear-benchmark/target/criterion/**/new/*.json
+            target/benchmark/environment.txt
+            target/benchmark/criterion.log
+            target/benchmark/result.md
+            target/benchmark/target/criterion/**/new/*.json
 
   simd-conformance:
     strategy:
@@ -422,11 +442,12 @@ jobs:
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo test --workspace --locked
 
-  babybear-phase-one-acceptance:
+  phase-two-acceptance:
     if: always()
-    needs: [rust, lean, simd-conformance, generated-neon, babybear-exhaustive, babybear-benchmark]
+    needs: [rust, lean, simd-conformance, generated-neon, exhaustive-unary, benchmark]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - name: Require all acceptance jobs
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
@@ -435,48 +456,12 @@ jobs:
           jq -e 'all(.[]; .result == "success")' <<< "$JOB_RESULTS"
       - uses: actions/download-artifact@v8
         with:
-          pattern: babybear-unary-*
+          pattern: '*-unary-*'
           path: evidence/unary
           merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
-          pattern: babybear-benchmark-*
+          pattern: '*-benchmark-*'
           path: evidence/benchmarks
-      - name: Record Phase 1 evidence
-        run: |
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          from pathlib import Path
-          import os
-          import re
-
-          shards = []
-          for path in Path("evidence/unary").glob("babybear-unary-*.txt"):
-              record = re.fullmatch(
-                  r"BabyBear shard (\d+)/(\d+): (\d+) words in \[([0-9]+)\.\.([0-9]+)\), elapsed ([0-9.]+) seconds",
-                  path.read_text().strip(),
-              )
-              assert record is not None, path
-              index, count, size, start, end = map(int, record.groups()[:5])
-              assert count == 16 and end - start == size, path
-              shards.append((index, start, end, float(record.group(6))))
-
-          assert len(shards) == 16
-          next_word = 0
-          for index, (record_index, start, end, elapsed) in enumerate(sorted(shards), 1):
-              assert record_index == index and start == next_word and start < end
-              next_word = end
-          assert next_word == 2_013_265_921
-          print(f"\nRevision `{os.environ['GITHUB_SHA']}`")
-          print(f"\nExhaustive unary check covered {next_word:,} words")
-          print(f"\nShard test times totaled {sum(row[3] for row in shards):.3f} seconds")
-          print(f"\nLongest shard ran for {max(row[3] for row in shards):.3f} seconds")
-          for backend in ("avx2", "neon", "fallback"):
-              attempts = Path("evidence/benchmarks").glob(f"babybear-benchmark-{backend}-*")
-              latest = max(attempts, key=lambda path: int(path.name.rsplit("-", 1)[1]))
-              reports = list(latest.rglob("result.md"))
-              assert len(reports) == 1, backend
-              report = reports[0].read_text()
-              assert report.count("| PASS |") == 5 and "| FAIL |" not in report, backend
-              print(f"\n## {backend}\n")
-              print(report.replace("# BabyBear benchmark", "", 1).strip())
-          PY
+      - name: Record Phase 2 evidence
+        run: python3 scripts/report-phase-two.py evidence >> "$GITHUB_STEP_SUMMARY"

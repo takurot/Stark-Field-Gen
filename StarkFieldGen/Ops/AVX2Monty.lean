@@ -165,7 +165,7 @@ theorem lowWord (a : Lanes64) (i : Fin 4) :
   rw [h]
   rfl
 
-private theorem highWord (a : Lanes64) (i : Fin 4) :
+theorem highWord (a : Lanes64) (i : Fin 4) :
     (toLanes32 a (odd i)).toNat = (a i).toNat / 2 ^ 32 := by
   unfold toLanes32
   rw [pair_odd, BitVec.extractLsb'_toNat]

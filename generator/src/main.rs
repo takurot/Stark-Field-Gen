@@ -355,17 +355,15 @@ extern crate serde_json;
             .expect("printed crate has Cargo.toml");
         configure_features(cargo, &config.integrations);
         if config.integrations.generate_benches {
-            cargo.push_str(concat!(
-                "\n[[bench]]\n",
-                "name = \"babybear\"\n",
-                "harness = false\n",
-                "required-features = [\"plonky3\"]\n",
+            let (name, path) = match config.field.modulus {
+                KOALABEAR_MODULUS => ("koalabear", "benches/koalabear.rs"),
+                MERSENNE31_MODULUS => ("mersenne31", "benches/mersenne31.rs"),
+                _ => ("babybear", "benches/babybear.rs"),
+            };
+            cargo.push_str(&format!(
+                "\n[[bench]]\nname = {name:?}\nharness = false\nrequired-features = [\"plonky3\"]\n"
             ));
-            files.push((
-                "benches/babybear.rs",
-                include_str!("../templates/babybear/bench.rs")
-                    .replace("__sfg_package", &config.package.name.replace('-', "_")),
-            ));
+            files.push((path, print_benchmark(config)));
         }
     }
     let compatibility =
@@ -466,4 +464,26 @@ fn specialize_koalabear(files: &mut [(&str, String)]) {
             .replace("BabyBear", "KoalaBear")
             .replace("p3_baby_bear", "p3_koala_bear");
     }
+}
+
+fn print_benchmark(config: &Config) -> String {
+    let template = include_str!("../templates/babybear/bench.rs");
+    let ntt = config.field.modulus != MERSENNE31_MODULUS;
+    let mut benchmark = template.to_owned();
+    for (tag, code) in [
+        ("// __sfg_ntt_extern", "extern crate p3_dft;"),
+        ("// __sfg_ntt_imports", "use criterion::BatchSize;\nuse p3_dft::{Radix2Dit, TwoAdicSubgroupDft};\nuse p3_field::{PrimeField32, TwoAdicField};"),
+        ("// __sfg_ntt_impl", include_str!("../templates/babybear/bench_ntt.rs")),
+        ("// __sfg_ntt_validate", "validate_ntt();"),
+        ("// __sfg_generated_ntt", "compare_ntt::<Generated>(&mut criterion, \"generated\");"),
+        ("// __sfg_upstream_ntt", "compare_ntt::<Upstream>(&mut criterion, \"upstream\");"),
+    ] {
+        benchmark = benchmark.replace(tag, if ntt { code } else { "" });
+    }
+    if !ntt {
+        benchmark = benchmark
+            .replace("BabyBear", "Mersenne31")
+            .replace("p3_baby_bear", "p3_mersenne_31");
+    }
+    benchmark.replace("__sfg_package", &config.package.name.replace('-', "_"))
 }

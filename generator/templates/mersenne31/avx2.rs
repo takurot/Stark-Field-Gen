@@ -45,14 +45,6 @@ fn halve_impl(a: __m256i) -> __m256i {
 
 #[inline]
 #[target_feature(enable = "avx2")]
-fn fold(product: __m256i) -> __m256i {
-    let low = _mm256_and_si256(product, splat(MODULUS));
-    let high = _mm256_srli_epi64::<31>(product);
-    _mm256_add_epi32(low, high)
-}
-
-#[inline]
-#[target_feature(enable = "avx2")]
 fn duplicate_high_words(a: __m256i) -> __m256i {
     _mm256_castps_si256(_mm256_movehdup_ps(_mm256_castsi256_ps(a)))
 }
@@ -60,10 +52,12 @@ fn duplicate_high_words(a: __m256i) -> __m256i {
 #[inline]
 #[target_feature(enable = "avx2")]
 fn mul_impl(a: __m256i, b: __m256i) -> __m256i {
-    let even = fold(_mm256_mul_epu32(a, b));
-    let odd = fold(_mm256_mul_epu32(duplicate_high_words(a), duplicate_high_words(b)));
-    let folded = _mm256_blend_epi32::<0xaa>(even, _mm256_slli_epi64::<32>(odd));
-    _mm256_min_epu32(folded, _mm256_sub_epi32(folded, splat(MODULUS)))
+    let even = _mm256_mul_epu32(a, b);
+    // Shifting the input by 31 leaves twice each odd lane in the active product words.
+    let odd_twice = _mm256_mul_epu32(_mm256_srli_epi64::<31>(a), duplicate_high_words(b));
+    let low = _mm256_blend_epi32::<0xaa>(even, _mm256_slli_epi64::<31>(odd_twice));
+    let high = _mm256_blend_epi32::<0xaa>(_mm256_srli_epi64::<31>(even), odd_twice);
+    add_impl(_mm256_and_si256(low, splat(MODULUS)), high)
 }
 
 #[inline]
