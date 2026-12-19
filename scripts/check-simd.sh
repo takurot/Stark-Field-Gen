@@ -43,12 +43,12 @@ runner_hash() {
     shasum -a 256 "$runner" test/conformance/interleave.rs | shasum -a 256 | cut -d ' ' -f 1
 }
 templates_hash() {
+    local -a inputs=("$template" generator/templates/babybear/packed_ops.rs
+        "generator/templates/mersenne31/$backend.rs" generator/templates/mersenne31/packing.rs)
     if [[ "$backend" == avx512 ]]; then
-        shasum -a 256 "$runner" | shasum -a 256 | cut -d ' ' -f 1
-        return
+        inputs+=(generator/templates/babybear/avx512_common.rs)
     fi
-    shasum -a 256 "$template" generator/templates/babybear/packed_ops.rs \
-        "generator/templates/mersenne31/$backend.rs" generator/templates/mersenne31/packing.rs | shasum -a 256 | cut -d ' ' -f 1
+    shasum -a 256 "${inputs[@]}" | shasum -a 256 | cut -d ' ' -f 1
 }
 model_sha=$(hash "$model")
 runner_sha=$(runner_hash)

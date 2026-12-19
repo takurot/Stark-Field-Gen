@@ -22,6 +22,7 @@ type ModelInputs = (
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Backend {
+    Avx512,
     Avx2,
     Neon,
 }
@@ -29,6 +30,13 @@ pub enum Backend {
 impl Backend {
     fn model_inputs(self) -> ModelInputs {
         match self {
+            Self::Avx512 => (
+                "avx512",
+                "x86_64",
+                include_bytes!("../../StarkFieldGen/IR/AVX512.lean"),
+                include_bytes!("../../test/conformance/AVX512.lean"),
+                include_bytes!("../../test/conformance/avx512.rs"),
+            ),
             Self::Avx2 => (
                 "avx2",
                 "x86_64",
@@ -52,6 +60,7 @@ impl Backend {
 
     pub fn template(self) -> &'static str {
         match self {
+            Self::Avx512 => include_str!("../templates/babybear/avx512.rs"),
             Self::Avx2 => include_str!("../templates/babybear/avx2.rs"),
             Self::Neon => include_str!("../templates/babybear/neon.rs"),
         }
@@ -59,22 +68,33 @@ impl Backend {
 
     pub fn mersenne_template(self) -> &'static str {
         match self {
+            Self::Avx512 => include_str!("../templates/mersenne31/avx512.rs"),
             Self::Avx2 => include_str!("../templates/mersenne31/avx2.rs"),
             Self::Neon => include_str!("../templates/mersenne31/neon.rs"),
         }
     }
 
     fn templates_digest(self) -> String {
-        hex_digest(format!(
+        let mut records = format!(
             "{}  generator/templates/babybear/{}.rs\n{}  generator/templates/babybear/packed_ops.rs\n{}  generator/templates/mersenne31/{}.rs\n{}  generator/templates/mersenne31/packing.rs\n",
             hex_digest(self.template().as_bytes()), self.name(), hex_digest(PACKED_OPS.as_bytes()),
             hex_digest(self.mersenne_template().as_bytes()), self.name(),
             hex_digest(include_bytes!("../templates/mersenne31/packing.rs")),
-        ).as_bytes())
+        );
+        if self == Self::Avx512 {
+            writeln!(
+                records,
+                "{}  generator/templates/babybear/avx512_common.rs",
+                hex_digest(include_bytes!("../templates/babybear/avx512_common.rs"))
+            )
+            .unwrap();
+        }
+        hex_digest(records.as_bytes())
     }
 
     fn packing(self) -> (&'static str, usize) {
         match self {
+            Self::Avx512 => ("PackedAvx512", 16),
             Self::Avx2 => ("PackedAvx2", 8),
             Self::Neon => ("PackedNeon", 4),
         }
@@ -116,6 +136,15 @@ struct Record {
     rustc: String,
     rustc_flags: Vec<String>,
     revision: String,
+    execution: Option<Execution>,
+}
+
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Execution {
+    mode: String,
+    cpu: String,
+    sde_version: String,
 }
 
 /// A backend whose required operations were exercised on the target by the CI conformance harness.
@@ -125,6 +154,7 @@ pub struct ApprovedBackend {
     target: String,
     features: BTreeSet<&'static str>,
     record_sha256: String,
+    execution: Option<Execution>,
 }
 
 impl ApprovedBackend {
@@ -134,12 +164,16 @@ impl ApprovedBackend {
 
     pub fn provenance(&self) -> serde_json::Value {
         let (name, ..) = self.backend.model_inputs();
-        serde_json::json!({
+        let mut record = serde_json::json!({
             "backend": name,
             "target": self.target,
             "cpu_features": self.features,
             "record_sha256": self.record_sha256,
-        })
+        });
+        if let Some(execution) = &self.execution {
+            record["execution"] = serde_json::json!(execution);
+        }
+        record
     }
 }
 
@@ -210,6 +244,15 @@ pub fn approve(
     {
         return Err("conformance source hash mismatch");
     }
+    match (&r.execution, backend) {
+        (Some(execution), Backend::Avx512)
+            if !execution.cpu.trim().is_empty()
+                && ((execution.mode == "native" && execution.sde_version.is_empty())
+                    || (execution.mode == "intel-sde-skx"
+                        && !execution.sde_version.trim().is_empty())) => {}
+        (None, Backend::Avx2 | Backend::Neon) => {}
+        _ => return Err("conformance execution mode is missing or invalid"),
+    }
     let instructions = backend.instructions();
     let measured: BTreeSet<_> = instructions.values().copied().collect();
     if !r
@@ -241,6 +284,7 @@ pub fn approve(
         target: target.into(),
         features,
         record_sha256: hex_digest(evidence),
+        execution: r.execution,
     })
 }
 
@@ -256,7 +300,7 @@ pub fn print_selection(backends: &[ApprovedBackend]) -> (String, Option<String>)
     let mut earlier = Vec::new();
 
     // The supported backends are considered in selection order.
-    for backend in [Backend::Avx2, Backend::Neon] {
+    for backend in [Backend::Avx512, Backend::Avx2, Backend::Neon] {
         let candidates: Vec<_> = backends.iter().filter(|b| b.backend == backend).collect();
         if candidates.is_empty() {
             continue;
@@ -348,9 +392,10 @@ mod tests {
     const TARGET: &str = "x86_64-unknown-linux-gnu";
     const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
 
-    fn fixture() -> Value {
-        let (name, _, model, fixtures, runner) = Backend::Avx2.model_inputs();
-        let instructions = Backend::Avx2.instructions();
+    fn fixture(backend: Backend) -> Value {
+        let (name, _, model, fixtures, runner) = backend.model_inputs();
+        let instructions = backend.instructions();
+        let features: BTreeSet<_> = instructions.values().copied().collect();
         json!({
             "schema_version": 3,
             "backend": name,
@@ -360,17 +405,17 @@ mod tests {
             "fixture_source_sha256": hex_digest(fixtures),
             "fixture_sha256": "a".repeat(64),
             "intrinsics_sha256": hex_digest(format!(
-                "{}  test/conformance/avx2.rs\n{}  test/conformance/interleave.rs\n",
+                "{}  test/conformance/{name}.rs\n{}  test/conformance/interleave.rs\n",
                 hex_digest(runner),
                 hex_digest(HARNESS)
             ).as_bytes()),
             "packing_sha256": hex_digest(PACKING),
-            "templates_sha256": Backend::Avx2.templates_digest(),
+            "templates_sha256": backend.templates_digest(),
             "inventory_sha256": hex_digest(INVENTORY.as_bytes()),
             "rustc": format!("rustc 1.99.0\nhost: {TARGET}"),
             "rustc_flags": ["--target", TARGET],
             "instructions": instructions.keys().collect::<Vec<_>>(),
-            "cpu_features": ["avx", "avx2"],
+            "cpu_features": features,
             "cases": 4777,
         })
     }
@@ -387,7 +432,7 @@ mod tests {
 
     #[test]
     fn each_changed_key_refuses_backend() {
-        let record = fixture();
+        let record = fixture(Backend::Avx2);
         assert!(check(&record).is_ok());
         for (key, change) in [
             ("schema_version", json!(1)),
@@ -420,8 +465,40 @@ mod tests {
     }
 
     #[test]
+    fn avx512_uses_certified_features_and_records_emulation() {
+        let mut record = fixture(Backend::Avx512);
+        let approve_avx512 = |record: &Value| {
+            approve(
+                Backend::Avx512,
+                REVISION,
+                TARGET,
+                &["min_epu32", "permutex2var_epi32"],
+                &serde_json::to_vec(record).unwrap(),
+            )
+        };
+        assert!(approve_avx512(&record).is_err());
+        record["execution"] = json!({
+            "mode": "intel-sde-skx",
+            "cpu": "CI CPU",
+            "sde_version": "Intel SDE test version",
+        });
+        let approved = approve_avx512(&record).unwrap();
+        assert_eq!(approved.provenance()["execution"], record["execution"]);
+        assert_eq!(approved.provenance()["cpu_features"], json!(["avx512f"]));
+        let avx2 = check(&fixture(Backend::Avx2)).unwrap();
+        let (cfg, _) = print_selection(&[avx2, approved], "BabyBear");
+        assert!(cfg.contains("pub const PACKING_WIDTH: usize = 16;"));
+        assert!(cfg.contains("target_feature = \"avx512f\""));
+        assert!(!cfg.contains("target_feature = \"avx512dq\""));
+        let avx2_cfg = cfg
+            .lines()
+            .take_while(|line| !line.contains("Packing = PackedAvx2"));
+        assert!(avx2_cfg.last().unwrap().contains("not(any("));
+    }
+
+    #[test]
     fn every_required_feature_is_guarded_by_the_selector() {
-        let approved = check(&fixture()).unwrap();
+        let approved = check(&fixture(Backend::Avx2)).unwrap();
         let (cfg, script) = print_selection(&[approved]);
         assert!(
             cfg.contains("all(sfg_avx2_0, target_feature = \"avx\", target_feature = \"avx2\")")

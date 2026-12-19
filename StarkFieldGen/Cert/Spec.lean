@@ -39,7 +39,7 @@ abbrev RepParams : Rep → ℕ → Type
   | .nonCanonical, p => PLift (p = Mersenne31.p)
 
 inductive Backend where
-  | scalar | avx2 | neon
+  | scalar | avx2 | avx512 | neon
   deriving DecidableEq, Repr
 
 inductive OpKind where
@@ -56,6 +56,7 @@ inductive CertifiedCode where
   | mersennePacked (kind : PackedRecipeKind)
   | scalarRecipe (code : ScalarRecipe)
   | avx2Recipe (code : PackedRecipe)
+  | avx512Recipe (code : PackedRecipe)
   | neonRecipe (code : PackedRecipe)
 
 instance : Coe Program CertifiedCode where
@@ -84,11 +85,14 @@ def Required (p : ℕ) : Rep → Backend → OpKind → CertifiedCode → Prop
     ∀ a, a ∈ V p → ∃ c, eval prog [a] = some [c] ∧ c < p ∧ c = (interp p a).val
   | .monty, .scalar, .scalarRecipe kind, .scalarRecipe code => code.Correct p kind
   | .monty, .avx2, .packedRecipe kind, .avx2Recipe code => code.Avx2Correct p kind
+  | .monty, .avx512, .packedRecipe kind, .avx512Recipe code => code.Avx512Correct p kind
   | .monty, .neon, .packedRecipe kind, .neonRecipe code => code.NeonCorrect p kind
   | .nonCanonical, .scalar, .mersenneScalar kind, .mersenneScalar code =>
     p = Mersenne31.p ∧ code = kind ∧ kind.Correct
   | .nonCanonical, .avx2, .mersennePacked kind, .mersennePacked code =>
     p = Mersenne31.p ∧ code = kind ∧ mersenneAvx2Correct kind
+  | .nonCanonical, .avx512, .mersennePacked kind, .mersennePacked code =>
+    p = Mersenne31.p ∧ code = kind ∧ mersenneAvx512Correct kind
   | .nonCanonical, .neon, .mersennePacked kind, .mersennePacked code =>
     p = Mersenne31.p ∧ code = kind ∧ mersenneNeonCorrect kind
   | _, _, _, _ => False
