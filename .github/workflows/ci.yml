@@ -695,9 +695,9 @@ jobs:
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo test --workspace --locked
 
-  phase-three-acceptance:
+  phase-two-acceptance:
     if: always()
-    needs: [rust, lean, simd-conformance, generated-neon, exhaustive-unary, benchmark, benchmark-avx512-native]
+    needs: [rust, lean, simd-conformance, generated-neon, exhaustive-unary, benchmark]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -718,6 +718,15 @@ jobs:
           path: evidence/benchmarks
       - name: Record Phase 2 evidence
         run: python3 scripts/report-phase-two.py evidence >> "$GITHUB_STEP_SUMMARY"
+  phase-three-acceptance:
+    needs: [phase-two-acceptance, benchmark-avx512-native]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-benchmark-*'
+          path: evidence/benchmarks
       - uses: actions/download-artifact@v8
         with:
           pattern: 'native-avx512-*'
