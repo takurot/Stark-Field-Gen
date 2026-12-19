@@ -43,6 +43,7 @@ def OpKind.name : OpKind → String
   | .packedRecipe kind => kind.name
   | .mersenneScalar kind => kind.name
   | .goldilocksScalar kind => kind.name
+  | .goldilocksPacked kind => kind.name
   | .mersennePacked kind => kind.name
 
 /-- The manifest entry's constants, read from the validated parameters. -/
@@ -110,6 +111,14 @@ private def codeJson (backend : Backend) : CertifiedCode → String
       ("kind", kind.name),
       ("modulus", hexNat Mersenne31.p),
       ("instructions", Lean.toJson instructions)]).compress
+  | .goldilocksPacked kind =>
+    (Json.mkObj [
+      ("format", "sfg-packed-recipe"),
+      ("version", Lean.toJson (1 : Nat)),
+      ("backend", backend.name),
+      ("kind", kind.name),
+      ("modulus", hexNat Goldilocks.p),
+      ("instructions", Lean.toJson kind.goldilocksAvx2Instructions)]).compress
   | .avx2Recipe code => packedJson "avx2" code code.kind.avx2Instructions
   | .neonRecipe code => packedJson "neon" code code.kind.neonInstructions
 

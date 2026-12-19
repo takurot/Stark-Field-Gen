@@ -49,6 +49,7 @@ inductive OpKind where
   | packedRecipe (kind : PackedRecipeKind)
   | mersenneScalar (kind : Mersenne31.ScalarKind)
   | goldilocksScalar (kind : Goldilocks.ScalarKind)
+  | goldilocksPacked (kind : PackedRecipeKind)
   | mersennePacked (kind : PackedRecipeKind)
   deriving DecidableEq, Repr
 
@@ -56,6 +57,7 @@ inductive CertifiedCode where
   | straightLine (program : Program)
   | mersenneScalar (kind : Mersenne31.ScalarKind)
   | goldilocksScalar (kind : Goldilocks.ScalarKind)
+  | goldilocksPacked (kind : PackedRecipeKind)
   | mersennePacked (kind : PackedRecipeKind)
   | scalarRecipe (code : ScalarRecipe)
   | avx2Recipe (code : PackedRecipe)
@@ -92,6 +94,8 @@ def Required (p : ℕ) : Rep → Backend → OpKind → CertifiedCode → Prop
     p = Mersenne31.p ∧ code = kind ∧ kind.Correct
   | .nonCanonical, .scalar, .goldilocksScalar kind, .goldilocksScalar code =>
     p = Goldilocks.p ∧ code = kind ∧ kind.Correct
+  | .nonCanonical, .avx2, .goldilocksPacked kind, .goldilocksPacked code =>
+    p = Goldilocks.p ∧ code = kind ∧ goldilocksAvx2Correct kind
   | .nonCanonical, .avx2, .mersennePacked kind, .mersennePacked code =>
     p = Mersenne31.p ∧ code = kind ∧ mersenneAvx2Correct kind
   | .nonCanonical, .neon, .mersennePacked kind, .mersennePacked code =>

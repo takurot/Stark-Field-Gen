@@ -203,6 +203,21 @@ jobs:
           grep -F 'test packing::avx2::tests::generated_simd_arithmetic_matches_scalar ... ok' target/mersenne31-avx2.log
           grep -F 'test packing::avx2::tests::generated_interleave_selects_each_block ... ok' target/mersenne31-avx2.log
           grep -F 'test packing::plonky3_extension_tests::degree_three_matches_upstream ... ok' target/mersenne31-avx2.log
+      - name: Generated Goldilocks AVX2
+        env:
+          RUSTFLAGS: -C target-feature=+avx2
+        run: |
+          set -o pipefail
+          sed 's/architectures = \["fallback"\]/architectures = ["avx2", "fallback"]/' \
+            examples/goldilocks-fallback.toml > target/goldilocks-avx2.toml
+          cargo run --locked -- generate --config target/goldilocks-avx2.toml \
+            --conformance-dir target/conformance --out target/native-goldilocks
+          jq -e '[.packing_conformance[].backend] == ["avx2"]' target/native-goldilocks/PROVENANCE.json
+          CARGO_TARGET_DIR="$PWD/target/goldilocks-native-build" \
+            cargo test --locked --manifest-path target/native-goldilocks/Cargo.toml --lib \
+            | tee target/goldilocks-avx2.log
+          grep -F 'test packing::avx2::packed_tests::avx2_arithmetic_matches_scalar ... ok' target/goldilocks-avx2.log
+          grep -F 'test packing::avx2::packed_tests::avx2_interleave_matches_the_block_transpose ... ok' target/goldilocks-avx2.log
       - name: Audit reproducibility and isolation
         run: scripts/check-audit.sh target/debug/stark-field-gen target/babybear-native.toml target/conformance
       - name: Audit KoalaBear and Mersenne31 reproduction

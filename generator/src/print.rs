@@ -672,7 +672,7 @@ pub fn print_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
 ) -> Vec<(&'static str, String)> {
-    let (selection, build) = backend::print_selection(backends);
+    let (selection, build) = backend::print_selection(backends, "BabyBear", 32);
     let mut files = vec![
         (
             "src/packing.rs",
@@ -722,16 +722,13 @@ pub fn print_mersenne_packing(
     collated: &[Collated],
     extensions: &[BinomialExtension],
 ) -> Vec<(&'static str, String)> {
-    let (selection, build) = backend::print_selection(backends);
+    let (selection, build) = backend::print_selection(backends, "Mersenne31", 32);
     let mut files = vec![
         (
             "src/packing.rs",
             include_str!("../templates/mersenne31/packing.rs").into(),
         ),
-        (
-            "src/packing_backend.rs",
-            selection.replace("= BabyBear;", "= Mersenne31;"),
-        ),
+        ("src/packing_backend.rs", selection),
     ];
     let scalar = include_str!("../templates/babybear/plonky3.rs")
         .split_once("\nimpl TwoAdicField")
@@ -791,6 +788,50 @@ pub fn print_mersenne_packing(
     files
 }
 
+pub fn print_goldilocks_packing(
+    backends: &[ApprovedBackend],
+    collated: &[Collated],
+) -> Vec<(&'static str, String)> {
+    let (selection, build) = backend::print_selection(backends, "Goldilocks", 64);
+    let mut files = vec![
+        (
+            "src/packing.rs",
+            include_str!("../templates/goldilocks/packing.rs").into(),
+        ),
+        ("src/packing_backend.rs", selection),
+    ];
+    if let Some(build) = build {
+        let mut module = String::new();
+        for op in collated.iter().filter(|op| op.required.backend == "avx2") {
+            write_packed_certificate(&mut module, op);
+        }
+        module.push_str(include_str!("../templates/goldilocks/avx2.rs"));
+        files.extend([
+            ("build.rs", build),
+            ("src/packing_avx2.rs", module),
+            (
+                "src/avx2_intrinsics.rs",
+                include_str!("../templates/goldilocks/avx2_intrinsics.rs").into(),
+            ),
+            ("src/packed_ops.rs", backend::PACKED_OPS.into()),
+            (
+                "src/packed_tests.rs",
+                include_str!("../templates/goldilocks/packed_tests.rs").into(),
+            ),
+        ]);
+    }
+    files
+}
+
+fn write_packed_certificate(module: &mut String, op: &Collated) {
+    writeln!(
+        module,
+        "// {}: {} (IR SHA-256 {})",
+        op.required.op, op.entry.cert, op.entry.ir_digest
+    )
+    .unwrap();
+}
+
 fn print_native_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
@@ -814,12 +855,7 @@ fn print_native_packing(
             format!("const MU: u32 = {:#x};\n", mu.value.0)
         });
         for c in ops {
-            writeln!(
-                module,
-                "// {}: {} (IR SHA-256 {})",
-                c.required.op, c.entry.cert, c.entry.ir_digest
-            )
-            .unwrap();
+            write_packed_certificate(&mut module, c);
         }
         module += if mersenne31 {
             backend.mersenne_template()

@@ -2,6 +2,7 @@ import StarkFieldGen.Ops.AVX2ScalarAgreement
 import StarkFieldGen.Ops.NEONScalarAgreement
 import StarkFieldGen.Ops.Interleave
 import StarkFieldGen.Ops.Mersenne31Packed
+import StarkFieldGen.Ops.GoldilocksAVX2
 
 namespace StarkFieldGen
 
@@ -44,6 +45,15 @@ def PackedRecipeKind.mersenneNeonInstructions : PackedRecipeKind → List String
   | .mul | .square => ["vdupq_n_u32", "vminq_u32", "vmlsq_u32",
       "vmulq_s32", "vqdmulhq_s32", "vsubq_u32"]
   | kind => kind.neonInstructions
+
+def PackedRecipeKind.goldilocksAvx2Instructions : PackedRecipeKind → List String
+  | .add | .sub | .neg =>
+    ["add_epi64", "and_si256", "cmpgt_epi64", "sub_epi64", "xor_epi64"]
+  | .mul | .square =>
+    ["add_epi64", "and_si256", "cmpgt_epi64", "mul_epu32", "mul_wide_epu64_hi",
+      "mul_wide_epu64_lo", "slli_epi64_32", "srli_epi64_32", "sub_epi64", "xor_epi64"]
+  | .halve => ["add_epi64", "and_si256", "cmpgt_epi64", "srli_epi64_1"]
+  | .interleave => ["blend_epi32_f0", "permute2x128_21", "unpackhi_epi64", "unpacklo_epi64"]
 
 structure PackedRecipe where
   kind : PackedRecipeKind
@@ -203,5 +213,31 @@ theorem mersenneNeon_correct : ∀ kind, mersenneNeonCorrect kind
     intro invalid
     unfold Interleave.neon
     split <;> first | rfl | exact (invalid (by unfold Interleave.validBlock; decide)).elim
+
+private def GoldilocksBinary (model : IR.AVX2.Lanes64 → IR.AVX2.Lanes64 → IR.AVX2.Lanes64)
+    (scalar : ℕ → ℕ → ℕ) : Prop :=
+  ∀ a b i, Goldilocks.AVX2.Equivalent (model a b i).toNat (scalar (a i).toNat (b i).toNat)
+
+private def GoldilocksUnary (model : IR.AVX2.Lanes64 → IR.AVX2.Lanes64)
+    (scalar : ℕ → ℕ) : Prop :=
+  ∀ a i, Goldilocks.AVX2.Equivalent (model a i).toNat (scalar (a i).toNat)
+
+def goldilocksAvx2Correct : PackedRecipeKind → Prop
+  | .add => GoldilocksBinary Goldilocks.AVX2.add Goldilocks.add
+  | .sub => GoldilocksBinary Goldilocks.AVX2.sub Goldilocks.sub
+  | .neg => GoldilocksUnary Goldilocks.AVX2.neg Goldilocks.neg
+  | .mul => GoldilocksBinary Goldilocks.AVX2.mul Goldilocks.mul
+  | .square => GoldilocksUnary Goldilocks.AVX2.square Goldilocks.square
+  | .halve => GoldilocksUnary Goldilocks.AVX2.halve Goldilocks.halve
+  | .interleave => PackedInterleave Goldilocks.AVX2.interleave
+
+theorem goldilocksAvx2_correct : ∀ kind, goldilocksAvx2Correct kind
+  | .add => Goldilocks.AVX2.add_equivalent
+  | .sub => Goldilocks.AVX2.sub_equivalent
+  | .neg => Goldilocks.AVX2.neg_equivalent
+  | .mul => Goldilocks.AVX2.mul_equivalent
+  | .square => Goldilocks.AVX2.square_equivalent
+  | .halve => Goldilocks.AVX2.halve_equivalent
+  | .interleave => Goldilocks.AVX2.interleave_correct
 
 end StarkFieldGen
