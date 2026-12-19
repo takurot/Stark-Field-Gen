@@ -496,6 +496,9 @@ jobs:
       matrix:
         field: [babybear, koalabear, mersenne31, goldilocks]
         backend: [avx2, neon, fallback]
+        exclude:
+          - field: goldilocks
+            backend: neon
         include:
           - backend: avx2
             runner: ubuntu-latest
@@ -509,30 +512,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      - name: Select the shipping matrix
-        id: shipping
-        env:
-          FIELD: ${{ matrix.field }}
-          BACKEND: ${{ matrix.backend }}
-        run: |
-          ship=true
-          if [[ "$FIELD" == goldilocks && "$BACKEND" == neon ]]; then
-            if [[ -f docs/acceptance/goldilocks-neon.json ]]; then
-              ship=$(jq -er '.ship | tostring' docs/acceptance/goldilocks-neon.json)
-            else
-              ship=false
-            fi
-          fi
-          echo "enabled=$ship" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
-        if: steps.shipping.outputs.enabled == 'true'
         with:
           name: generated-native-${{ matrix.field }}
           path: target/native-${{ matrix.field }}
-      - if: steps.shipping.outputs.enabled == 'true'
-        run: rustup show active-toolchain || rustup toolchain install
+      - run: rustup show active-toolchain || rustup toolchain install
       - name: Measure median throughput
-        if: steps.shipping.outputs.enabled == 'true'
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
           SFG_BENCH_BACKEND: ${{ matrix.backend }}
@@ -545,7 +530,7 @@ jobs:
             cat target/benchmark/result.md >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v7
-        if: always() && steps.shipping.outputs.enabled == 'true'
+        if: always()
         with:
           name: ${{ matrix.field }}-benchmark-${{ matrix.backend }}-${{ github.run_attempt }}
           path: |
