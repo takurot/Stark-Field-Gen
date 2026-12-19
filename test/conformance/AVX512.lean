@@ -45,6 +45,7 @@ private def cases (a b c : Lanes32) : IO Unit := do
   emit "mask_sub_epi64" (toLanes32 (maskSubEpi64 c64 mask64 a64 b64))
   emit "cmplt_epu32_mask" (maskWords (cmpltEpu32Mask a b).toNat)
   emit "cmplt_epu64_mask" (maskWords (cmpltEpu64Mask a64 b64).toNat)
+  emit "cmpge_epu64_mask" (maskWords (cmpgeEpu64Mask a64 b64).toNat)
   emit "test_epi32_mask" (maskWords (testEpi32Mask a b).toNat)
   emit "test_epi64_mask" (maskWords (testEpi64Mask a64 b64).toNat)
   emit "permutex2var_epi32" (permutex2varEpi32 a c b)

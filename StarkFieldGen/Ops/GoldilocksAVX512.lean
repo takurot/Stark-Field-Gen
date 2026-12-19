@@ -55,9 +55,11 @@ def subOnce (a b : Lanes64) : Lanes64 :=
   maskSubEpi64 diff (cmpltEpu64Mask a b) diff (splat epsilon)
 
 private def canonicalize (a : Lanes64) : Lanes64 :=
-  maskAddEpi64 a (cmpltEpu64Mask (splat (p - 1)) a) a (splat epsilon)
+  maskSubEpi64 a (cmpgeEpu64Mask a (splat p)) a (splat p)
 
-def addCanonical (a b : Lanes64) : Lanes64 := addOnce a (canonicalize b)
+def addCanonical (a b : Lanes64) : Lanes64 :=
+  let sum := addEpi64 a (canonicalize b)
+  maskSubEpi64 sum (cmpltEpu64Mask sum a) sum (splat p)
 
 def subCanonical (a b : Lanes64) : Lanes64 := subOnce a (canonicalize b)
 
@@ -219,16 +221,37 @@ private theorem half_subOnce (k : Bool) (a b : Lanes64) :
   simp only [subOnce, masked_sub, half_subWord, half_masked]
   rfl
 
+private theorem subtract_modulus_eq_add_epsilon (a : Lanes64) (mask : Mask64) :
+    maskSubEpi64 a mask a (splat p) = maskAddEpi64 a mask a (splat epsilon) := by
+  funext i
+  simp only [maskSubEpi64, maskAddEpi64, splat, BitVec.sub_eq_add_neg]
+  rfl
+
+private theorem canonical_mask (a : Lanes64) :
+    cmpgeEpu64Mask a (splat p) = cmpltEpu64Mask (splat (p - 1)) a := by
+  unfold cmpgeEpu64Mask cmpltEpu64Mask
+  congr 1
+  funext i
+  simp only [splat, BitVec.ult_eq_decide, ← decide_not]
+  have hp : (BitVec.ofNat 64 p).toNat = p := by decide
+  have hprev : (BitVec.ofNat 64 (p - 1)).toNat = p - 1 := by decide
+  have h : (¬ (a i).toNat < p) ↔ p - 1 < (a i).toNat := by
+    rw [Nat.not_lt, Nat.lt_iff_add_one_le, Nat.sub_add_cancel (by decide : 1 ≤ p)]
+  simp only [hp, hprev, h]
+
 private theorem half_canonicalize (k : Bool) (a : Lanes64) :
     half k (canonicalize a) = AVX2.canonicalize (half k a) := by
-  simp only [canonicalize, masked_add, half_addWord, half_masked]
+  simp only [canonicalize, canonical_mask, subtract_modulus_eq_add_epsilon, masked_add,
+    half_addWord, half_masked]
   rfl
 
 theorem addCanonical_equivalent (a b : Lanes64) (i : Fin 8) :
     AVX2.Equivalent (addCanonical a b i).toNat (Goldilocks.add (a i).toNat (b i).toNat) := by
   obtain ⟨k, j, rfl⟩ := everyLane i
   change AVX2.Equivalent (half k (addCanonical a b) j).toNat _
-  simp only [addCanonical, half_addOnce, half_canonicalize]
+  rw [show addCanonical a b = addOnce a (canonicalize b) by
+    simp only [addCanonical, subtract_modulus_eq_add_epsilon, addOnce]]
+  simp only [half_addOnce, half_canonicalize]
   exact AVX2.addCanonical_equivalent (half k a) (half k b) j
 
 theorem subCanonical_equivalent (a b : Lanes64) (i : Fin 8) :

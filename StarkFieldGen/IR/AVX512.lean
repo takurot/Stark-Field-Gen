@@ -73,6 +73,9 @@ def cmpltEpu32Mask (a b : Lanes32) : Mask32 :=
 def cmpltEpu64Mask (a b : Lanes64) : Mask64 :=
   maskOfFn (fun i => (a i).ult (b i))
 
+def cmpgeEpu64Mask (a b : Lanes64) : Mask64 :=
+  maskOfFn (fun i => !(a i).ult (b i))
+
 def testEpi32Mask (a b : Lanes32) : Mask32 :=
   maskOfFn (fun i => (a i &&& b i) != 0)
 

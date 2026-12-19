@@ -88,6 +88,7 @@ avx512	mask_add_epi64	avx512f
 avx512	mask_sub_epi64	avx512f
 avx512	cmplt_epu32_mask	avx512f
 avx512	cmplt_epu64_mask	avx512f
+avx512	cmpge_epu64_mask	avx512f
 avx512	test_epi32_mask	avx512f
 avx512	test_epi64_mask	avx512f
 avx512	permutex2var_epi32	avx512f

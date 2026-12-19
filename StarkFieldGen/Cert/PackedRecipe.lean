@@ -83,8 +83,8 @@ def PackedRecipeKind.goldilocksNeonInstructions : PackedRecipeKind → List Stri
   | .interleave => ["vtrn1q_words64", "vtrn2q_words64"]
 
 def PackedRecipeKind.goldilocksAvx512Instructions : PackedRecipeKind → List String
-  | .add => ["add_epi64", "cmplt_epu64_mask", "mask_add_epi64"]
-  | .sub | .neg => ["cmplt_epu64_mask", "mask_add_epi64", "mask_sub_epi64", "sub_epi64"]
+  | .add => ["add_epi64", "cmpge_epu64_mask", "cmplt_epu64_mask", "mask_sub_epi64"]
+  | .sub | .neg => ["cmpge_epu64_mask", "cmplt_epu64_mask", "mask_sub_epi64", "sub_epi64"]
   | .mul => ["add_epi64", "and_epi64", "cmplt_epu64_mask", "mask_add_epi64",
       "mask_sub_epi64", "movehdup_ps", "mul_epu32", "slli_epi64_32", "srli_epi64_32", "sub_epi64"]
   | .square => ["add_epi64", "cmplt_epu64_mask", "mask_add_epi64", "mask_sub_epi64",
