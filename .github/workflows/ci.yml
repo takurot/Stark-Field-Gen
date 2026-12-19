@@ -586,14 +586,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
+        platform: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, ubuntu-latest]
+        slot: [1, 2]
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
       - name: Check native x86-64-v4 availability
         id: hardware
         env:
-          PLATFORM: ${{ matrix.platform }}
+          PLATFORM: ${{ matrix.platform }}-${{ matrix.slot }}
         run: |
           mkdir -p target/native-avx512
           python3 - <<'PY'
@@ -646,7 +647,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: native-avx512-${{ matrix.platform }}-${{ github.run_attempt }}
+          name: native-avx512-${{ matrix.platform }}-${{ matrix.slot }}-${{ github.run_attempt }}
           path: |
             target/native-avx512/availability.json
             target/native-avx512/*/benchmark-evidence.json
