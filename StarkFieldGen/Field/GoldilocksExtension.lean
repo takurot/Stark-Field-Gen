@@ -10,11 +10,13 @@ open Binomial (notPower square_wrapped order_square_step)
 
 abbrev Base := ZMod p
 
+set_option maxRecDepth 4096 in
 theorem irreducible_binomial_two : Irreducible (Binomial.binomial p 2 7) :=
   X_pow_sub_C_irreducible_of_prime Nat.prime_two
     (notPower (e := (p - 1) / 2) (by decide) (by decide) (by decide)
       (natCast_pow_ne_one (b := 7) 64 (by decide) (by decide)))
 
+set_option maxRecDepth 4096 in
 theorem irreducible_binomial_five : Irreducible (Binomial.binomial p 5 3) :=
   X_pow_sub_C_irreducible_of_prime Nat.prime_five
     (notPower (e := (p - 1) / 5) (by decide) (by decide) (by decide)
