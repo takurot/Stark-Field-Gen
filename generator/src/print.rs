@@ -884,7 +884,8 @@ pub fn print_goldilocks_packing(
             (
                 "src/plonky3_packed.rs",
                 include_str!("../templates/babybear/plonky3_packed.rs")
-                    .replace("BabyBear", "Goldilocks"),
+                    .replace("BabyBear", "Goldilocks")
+                    .replace(", PackedValue,", ","),
             ),
             (
                 "src/plonky3_packed_extensions.rs",
