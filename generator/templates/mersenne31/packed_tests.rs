@@ -88,8 +88,8 @@ mod differential {
     proptest! {
         #[test]
         fn random_lanes_match_the_integer_reference(
-            a in proptest::array::uniform8(0..=MODULUS),
-            b in proptest::array::uniform8(0..=MODULUS),
+            a in proptest::collection::vec(0..=MODULUS, Packed::WIDTH),
+            b in proptest::collection::vec(0..=MODULUS, Packed::WIDTH),
         ) {
             crate::packing::assert_test_backend();
             let x = Packed::from_fn(|i| Mersenne31::from_raw(a[i]).unwrap());
