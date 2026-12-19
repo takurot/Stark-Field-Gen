@@ -9,8 +9,8 @@ use stark_field_gen::config::{Architecture, Config};
 use stark_field_gen::manifest::{
     collate_configured, configured_inputs_digest, hex_digest, BinomialExtension, Collated,
     Mersenne31Constants, TwoAdicConstants, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
-    GOLDILOCKS_MODULUS, GOLDILOCKS_SCALAR, KOALABEAR_MODULUS, MERSENNE31_MODULUS,
-    MERSENNE31_PACKED, MERSENNE31_SCALAR,
+    GOLDILOCKS_MODULUS, GOLDILOCKS_PACKED, GOLDILOCKS_SCALAR, KOALABEAR_MODULUS,
+    MERSENNE31_MODULUS, MERSENNE31_PACKED, MERSENNE31_SCALAR,
 };
 
 pub struct Error {
@@ -72,7 +72,9 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
     }
     let architectures = &config.targets.architectures;
     if config.field.modulus == GOLDILOCKS_MODULUS
-        && (architectures != &[Architecture::Fallback]
+        && (architectures
+            .iter()
+            .any(|arch| !matches!(arch, Architecture::Fallback | Architecture::Avx2))
             || config.integrations.plonky3_compat
             || config.integrations.generate_benches
             || config.integrations.serde
@@ -80,7 +82,7 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
             || config.integrations.rand)
     {
         return Err(Error::verification(
-            "Goldilocks currently supports the scalar fallback with integrations disabled",
+            "Goldilocks currently supports fallback and AVX2 with integrations disabled",
         ));
     }
 
@@ -215,7 +217,11 @@ fn read_verified(
     let input = std::str::from_utf8(config).map_err(Error::config)?;
     let modulus = Config::parse(input).map_err(Error::config)?.field.modulus;
     let required: Vec<_> = if modulus == GOLDILOCKS_MODULUS {
-        GOLDILOCKS_SCALAR.to_vec()
+        GOLDILOCKS_SCALAR
+            .iter()
+            .chain(GOLDILOCKS_PACKED)
+            .copied()
+            .collect()
     } else if modulus == MERSENNE31_MODULUS {
         MERSENNE31_SCALAR
             .iter()

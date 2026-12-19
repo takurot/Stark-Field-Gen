@@ -1,0 +1,445 @@
+import StarkFieldGen.Field.Goldilocks
+import StarkFieldGen.Ops.AVX2Monty
+import StarkFieldGen.Ops.Interleave
+
+namespace StarkFieldGen.Goldilocks.AVX2
+
+open IR.AVX2
+open Monty.AVX2 (lowWord wideProduct)
+
+private def splat (n : ℕ) : Lanes64 := fun _ => BitVec.ofNat 64 n
+
+def add (a b : Lanes64) : Lanes64 :=
+  let sum := addEpi64 a b
+  let fix := andEpi64 (carryEpu64 a b) (splat epsilon)
+  let t := addEpi64 sum fix
+  addEpi64 t (andEpi64 (carryEpu64 sum fix) (splat epsilon))
+
+def sub (a b : Lanes64) : Lanes64 :=
+  let diff := subEpi64 a b
+  let fix := andEpi64 (borrowEpu64 a b) (splat epsilon)
+  let t := subEpi64 diff fix
+  subEpi64 t (andEpi64 (borrowEpu64 diff fix) (splat epsilon))
+
+def neg (a : Lanes64) : Lanes64 := sub (splat 0) a
+
+def mul (a b : Lanes64) : Lanes64 :=
+  let (lo, hi) := mulWideEpu64 a b
+  let highLimb := srliEpi64 32 hi
+  let lowLimb := andMask32 hi
+  -- (lowLimb << 32) - lowLimb = lowLimb * (2^32 - 1).
+  add (sub lo highLimb) (subEpi64 (slliEpi64 32 lowLimb) lowLimb)
+
+def square (a : Lanes64) : Lanes64 := mul a a
+
+def halve (a : Lanes64) : Lanes64 :=
+  let parity := andEpi64 a (splat 1)
+  let oddMask := cmpgtEpi64 parity (splat 0)
+  addEpi64 (srliEpi64 1 a) (andEpi64 oddMask (splat ((p + 1) / 2)))
+
+/-- For the same AVX2 instructions, a block of 64-bit words is two 32-bit lanes per word. -/
+def interleave (a b : Lanes64) : ℕ → Option (Lanes64 × Lanes64)
+  | 1 => some (toLanes64 (unpackloEpi64 (toLanes32 a) (toLanes32 b)),
+      toLanes64 (unpackhiEpi64 (toLanes32 a) (toLanes32 b)))
+  | 2 =>
+    let a32 := toLanes32 a
+    let b32 := toLanes32 b
+    let t := permute2x128_21 a32 b32
+    some (toLanes64 (blendEpi32 0xf0 a32 t), toLanes64 (blendEpi32 0xf0 t b32))
+  | 4 => some (a, b)
+  | _ => none
+
+private theorem flipSign (word : BitVec 64) :
+    (word ^^^ (0x8000000000000000 : BitVec 64)).toInt =
+      (word.toNat : Int) - 0x8000000000000000 := by
+  let flipped := word ^^^ (0x8000000000000000 : BitVec 64)
+  have hlo : flipped.toNat % 2 ^ 63 = word.toNat % 2 ^ 63 := by
+    rw [show flipped.toNat = word.toNat ^^^ (2 ^ 63) by rfl, Nat.xor_mod_two_pow]
+    simp
+  have hhi : flipped.toNat / 2 ^ 63 = word.toNat / 2 ^ 63 ^^^ 1 := by
+    rw [show flipped.toNat = word.toNat ^^^ (2 ^ 63) by rfl, Nat.xor_div_two_pow]
+    rfl
+  have hw := word.isLt
+  have hf := flipped.isLt
+  change flipped.toInt = _
+  rw [BitVec.toInt_eq_msb_cond, BitVec.msb_eq_decide]
+  by_cases small : word.toNat < 2 ^ 63
+  · rw [Nat.div_eq_of_lt small] at hhi
+    simp at hhi
+    simp
+    omega
+  · have hi : word.toNat / 2 ^ 63 = 1 := by omega
+    rw [hi] at hhi
+    simp at hhi
+    simp
+    omega
+
+private theorem signedFlippedCompare (a b : BitVec 64) :
+    (a ^^^ (0x8000000000000000 : BitVec 64)).slt (b ^^^ (0x8000000000000000 : BitVec 64)) =
+      a.ult b := by
+  simp only [BitVec.slt, BitVec.ult, flipSign, decide_eq_decide]
+  omega
+
+private def correction (flag : Bool) : ℕ := if flag then epsilon else 0
+
+private theorem mask_correction (flag : Bool) (n : ℕ) (hn : n < radix) :
+    ((if flag then (-1 : BitVec 64) else 0) &&& BitVec.ofNat 64 n).toNat =
+      if flag then n else 0 := by
+  cases flag
+  · simp
+  · change ((-1 : BitVec 64) &&& BitVec.ofNat 64 n).toNat = n
+    rw [BitVec.toNat_and, show (-1 : BitVec 64).toNat = 2 ^ 64 - 1 by decide]
+    rw [Nat.and_comm, Nat.and_two_pow_sub_one_eq_mod, BitVec.toNat_ofNat,
+      Nat.mod_mod]
+    exact Nat.mod_eq_of_lt hn
+
+private theorem compareMask (a b : Lanes64) (i : Fin 4) :
+    cmpltEpu64 a b i = if (a i).toNat < (b i).toNat then (-1 : BitVec 64) else 0 := by
+  simp only [cmpltEpu64, cmpgtEpi64, xorEpi64, signedFlippedCompare, BitVec.ult_eq_decide,
+    decide_eq_true_eq]
+
+private theorem addBits (a b : Lanes64) (i : Fin 4) :
+    (addEpi64 a b i).toNat = ((a i).toNat + (b i).toNat) % radix := rfl
+
+private theorem subBits (a b : Lanes64) (i : Fin 4) :
+    (subEpi64 a b i).toNat = (radix + (a i).toNat - (b i).toNat) % radix := by
+  have h : (b i).toNat < radix := (b i).isLt
+  rw [subEpi64, BitVec.toNat_sub]
+  change (radix - (b i).toNat + (a i).toNat) % radix = _
+  congr 1
+  omega
+
+private theorem carryCorrection (a b : Lanes64) (i : Fin 4) :
+    (andEpi64 (carryEpu64 a b) (splat epsilon) i).toNat =
+      correction (decide (radix ≤ (a i).toNat + (b i).toNat)) := by
+  rw [andEpi64, carryEpu64, compareMask]
+  have ha := (a i).isLt
+  have hb := (b i).isLt
+  rw [addBits]
+  have h : ((a i).toNat + (b i).toNat) % radix < (a i).toNat ↔
+      radix ≤ (a i).toNat + (b i).toNat := by
+    change (a i).toNat < radix at ha
+    change (b i).toNat < radix at hb
+    simp only [radix] at *
+    omega
+  simp only [h, splat, correction]
+  simpa only [decide_eq_true_eq] using mask_correction
+    (decide (radix ≤ (a i).toNat + (b i).toNat)) epsilon (by decide)
+
+private theorem borrowCorrection (a b : Lanes64) (i : Fin 4) :
+    (andEpi64 (borrowEpu64 a b) (splat epsilon) i).toNat =
+      correction (decide ((a i).toNat < (b i).toNat)) := by
+  rw [andEpi64, borrowEpu64, compareMask]
+  simp only [splat, correction]
+  simpa only [decide_eq_true_eq] using mask_correction
+    (decide ((a i).toNat < (b i).toNat)) epsilon (by decide)
+
+private theorem mod_eq_sub_once {n : ℕ} (lower : radix ≤ n) (upper : n < radix + radix) :
+    n % radix = n - radix := by
+  rw [Nat.mod_eq_sub_mod lower, Nat.mod_eq_of_lt (by omega)]
+
+private theorem add_lane_model (a b : ℕ) (ha : a < radix) (hb : b < radix) :
+    let sum := (a + b) % radix
+    let fix := correction (decide (radix ≤ a + b))
+    let t := (sum + fix) % radix
+    (t + correction (decide (radix ≤ sum + fix))) % radix = Goldilocks.add a b := by
+  by_cases h : a + b < radix
+  · simp only [Goldilocks.add, h, ite_true, correction, Nat.not_le_of_lt h, decide_false,
+      Bool.false_eq_true, ite_false, Nat.add_zero, Nat.mod_eq_of_lt h]
+  · have hs := mod_eq_sub_once (Nat.le_of_not_gt h) (show a + b < radix + radix by omega)
+    simp only [Goldilocks.add, h, ite_false, correction, Nat.le_of_not_gt h, decide_true, ite_true,
+      hs, decide_eq_true_eq]
+    let t := a + b - radix + epsilon
+    change (t % radix + (if radix ≤ t then epsilon else 0)) % radix =
+      if t < radix then t else t - radix + epsilon
+    by_cases ht : t < radix
+    · rw [ite_eq_left ht, ite_eq_right (Nat.not_le_of_lt ht), Nat.mod_eq_of_lt ht, Nat.add_zero]
+      exact Nat.mod_eq_of_lt ht
+    · have he : epsilon + epsilon < radix := by decide
+      have ht_bound : t < radix + epsilon := by dsimp only [t]; omega
+      rw [ite_eq_right ht, ite_eq_left (Nat.le_of_not_gt ht),
+        mod_eq_sub_once (Nat.le_of_not_gt ht) (by omega)]
+      exact Nat.mod_eq_of_lt (by omega)
+
+private theorem sub_with_wrap {r a b : ℕ} (ha : a < r) (hab : b ≤ a) :
+    (r + a - b) % r = a - b := by
+  rw [Nat.add_sub_assoc hab, Nat.add_mod_left, Nat.mod_eq_of_lt ((Nat.sub_le _ _).trans_lt ha)]
+
+private theorem sub_corrections (r e a b : ℕ) (ha : a < r) (hb : b < r) (he : e + e ≤ r) :
+    let d := (r + a - b) % r
+    let c := if a < b then e else 0
+    let t := (r + d - c) % r
+    (r + t - (if d < c then e else 0)) % r =
+      if b ≤ a then a - b else
+        let d := r + a - b
+        if e ≤ d then d - e else r + d - e - e := by
+  by_cases h : b ≤ a
+  · have hdiff := sub_with_wrap ha h
+    have hlt : a - b < r := (Nat.sub_le _ _).trans_lt ha
+    simp only [h, ite_true, Nat.not_lt_of_ge h, ite_false, hdiff, Nat.sub_zero,
+      Nat.not_lt_zero, Nat.add_mod_left, Nat.mod_eq_of_lt hlt]
+  · let d := r + a - b
+    have hb' : b ≤ r + a := hb.le.trans (Nat.le_add_right _ _)
+    have hd : d < r :=
+      (Nat.sub_lt_iff_lt_add hb').mpr (Nat.add_lt_add_left (Nat.lt_of_not_ge h) r)
+    simp only [h, ite_false, Nat.lt_of_not_ge h, ite_true,
+      show (r + a - b) % r = d from Nat.mod_eq_of_lt hd]
+    change (r + (r + d - e) % r - (if d < e then e else 0)) % r =
+      if e ≤ d then d - e else r + d - e - e
+    by_cases hfix : e ≤ d
+    · have hdiff := sub_with_wrap hd hfix
+      have hlt : d - e < r := (Nat.sub_le _ _).trans_lt hd
+      rw [ite_eq_right (Nat.not_lt_of_ge hfix), ite_eq_left hfix, hdiff,
+        sub_with_wrap hlt (Nat.zero_le _), Nat.sub_zero]
+    · have hsmall : d < e := Nat.lt_of_not_ge hfix
+      have hlimit : e ≤ r := (Nat.le_add_right _ _).trans he
+      have hwrap : r + d - e < r :=
+        (Nat.sub_lt_iff_lt_add (hlimit.trans (Nat.le_add_right _ _))).mpr
+          (Nat.add_lt_add_left hsmall r)
+      have hnext : e ≤ r + d - e := Nat.le_sub_of_add_le' (he.trans (Nat.le_add_right _ _))
+      simp only [hfix, hsmall, ite_eq_left, Nat.mod_eq_of_lt hwrap]
+      exact sub_with_wrap hwrap hnext
+
+private theorem sub_lane_model (a b : ℕ) (ha : a < radix) (hb : b < radix) :
+    let diff := (radix + a - b) % radix
+    let fix := correction (decide (a < b))
+    let t := (radix + diff - fix) % radix
+    (radix + t - correction (decide (diff < fix))) % radix = Goldilocks.sub a b := by
+  simp only [correction, decide_eq_true_eq, Goldilocks.sub]
+  exact sub_corrections radix epsilon a b ha hb (by decide)
+
+private theorem add_lane (a b : Lanes64) (i : Fin 4) :
+    (add a b i).toNat = Goldilocks.add (a i).toNat (b i).toNat := by
+  simp only [add, addBits, carryCorrection]
+  exact add_lane_model _ _ (a i).isLt (b i).isLt
+
+private theorem sub_lane (a b : Lanes64) (i : Fin 4) :
+    (sub a b i).toNat = Goldilocks.sub (a i).toNat (b i).toNat := by
+  simp only [sub, subBits, borrowCorrection]
+  exact sub_lane_model _ _ (a i).isLt (b i).isLt
+
+private theorem andLow (a : Lanes64) (i : Fin 4) :
+    (andMask32 a i).toNat = (a i).toNat % limb := by
+  simp only [andMask32, andEpi64, BitVec.toNat_and]
+  rw [show (0xffffffff : BitVec 64).toNat = 2 ^ 32 - 1 by decide,
+      Nat.and_two_pow_sub_one_eq_mod]
+  rfl
+
+private theorem right32 (a : Lanes64) (i : Fin 4) :
+    (srliEpi64 32 a i).toNat = (a i).toNat / limb := by
+  rw [srliEpi64, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rfl
+
+private theorem left32 (a : Lanes64) (i : Fin 4) :
+    (slliEpi64 32 a i).toNat = ((a i).toNat * limb) % radix := by
+  rw [slliEpi64, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  rfl
+
+private theorem right32_lt (a : Lanes64) (i : Fin 4) : (a i).toNat / limb < limb := by
+  have h : (a i).toNat < radix := (a i).isLt
+  simp only [limb, radix] at *
+  omega
+
+set_option maxRecDepth 4096 in
+private theorem wideProductHalves (a b : Lanes64) (i : Fin 4) :
+    ((mulWideEpu64 a b).1 i).toNat = ((a i).toNat * (b i).toNat) % radix ∧
+    ((mulWideEpu64 a b).2 i).toNat = ((a i).toNat * (b i).toNat) / radix := by
+  let al := (a i).toNat % limb
+  let ah := (a i).toNat / limb
+  let bl := (b i).toNat % limb
+  let bh := (b i).toNat / limb
+  let ll := al * bl
+  let lh := al * bh
+  let hl := ah * bl
+  let hh := ah * bh
+  let middle := ll / limb + (lh % limb + hl % limb)
+  let lo := ll % limb + middle % limb * limb
+  let hi := hh + (lh / limb + (hl / limb + middle / limb))
+  have hal := Nat.mod_lt (a i).toNat (by decide : 0 < limb)
+  have hbl := Nat.mod_lt (b i).toNat (by decide : 0 < limb)
+  have hah := right32_lt a i
+  have hbh := right32_lt b i
+  have hll : ll < radix := by
+    change ll < limb * limb
+    exact Nat.mul_lt_mul_of_lt_of_lt hal hbl
+  have hlh : lh < radix := by
+    change lh < limb * limb
+    exact Nat.mul_lt_mul_of_lt_of_lt hal hbh
+  have hhl : hl < radix := by
+    change hl < limb * limb
+    exact Nat.mul_lt_mul_of_lt_of_lt hah hbl
+  have hhh : hh < radix := by
+    change hh < limb * limb
+    exact Nat.mul_lt_mul_of_lt_of_lt hah hbh
+  have hmid : middle < radix := by
+    have hll' : ll / limb < limb := by simp only [limb, radix] at *; omega
+    have h1 := Nat.mod_lt lh (by decide : 0 < limb)
+    have h2 := Nat.mod_lt hl (by decide : 0 < limb)
+    dsimp only [middle]
+    simp only [limb, radix] at *
+    omega
+  have hlo : lo < radix := by
+    have h1 := Nat.mod_lt ll (by decide : 0 < limb)
+    have h2 := Nat.mod_lt middle (by decide : 0 < limb)
+    dsimp only [lo]
+    simp only [limb, radix] at *
+    omega
+  have hcombine : lo + radix * hi = (a i).toNat * (b i).toNat := by
+    have hr : radix = limb * limb := rfl
+    have ha : al + limb * ah = (a i).toNat := Nat.mod_add_div _ _
+    have hb : bl + limb * bh = (b i).toNat := Nat.mod_add_div _ _
+    calc
+      lo + radix * hi =
+          ll % limb + limb * (middle % limb + limb * (middle / limb)) +
+            radix * (hh + lh / limb + hl / limb) := by dsimp only [lo, hi]; rw [hr]; ring
+      _ = (ll % limb + limb * (ll / limb)) +
+            limb * ((lh % limb + limb * (lh / limb)) + (hl % limb + limb * (hl / limb))) +
+            radix * hh := by rw [Nat.mod_add_div, hr]; dsimp only [middle]; ring
+      _ = (al + limb * ah) * (bl + limb * bh) := by
+        simp only [Nat.mod_add_div]
+        dsimp only [ll, lh, hl, hh]
+        rw [hr]
+        ring
+      _ = _ := by rw [ha, hb]
+  have hbound : (a i).toNat * (b i).toNat < radix * radix :=
+    Nat.mul_lt_mul_of_lt_of_lt (a i).isLt (b i).isLt
+  have hhi : hi < radix := by
+    simp only [radix] at *
+    omega
+  have hfull : ((a i).toNat * (b i).toNat) % radix = lo ∧
+      ((a i).toNat * (b i).toNat) / radix = hi := by
+    rw [← hcombine]
+    simp only [radix] at *
+    omega
+  simp only [mulWideEpu64, addBits, left32, right32, andLow, wideProduct, lowWord]
+  rw [show (a i).toNat / limb % 2 ^ 32 = _ from Nat.mod_eq_of_lt (right32_lt a i),
+    show (b i).toNat / limb % 2 ^ 32 = _ from Nat.mod_eq_of_lt (right32_lt b i)]
+  change
+    ((ll % limb + (((ll / limb + ((lh % limb + hl % limb) % radix)) % radix) * limb) % radix) % radix) = _ ∧
+    (hh + ((lh / limb + ((hl / limb + (ll / limb + ((lh % limb + hl % limb) % radix)) % radix / limb) % radix)) % radix)) % radix = _
+  have hcross : lh % limb + hl % limb < radix := by
+    have h1 := Nat.mod_lt lh (by decide : 0 < limb)
+    have h2 := Nat.mod_lt hl (by decide : 0 < limb)
+    simp only [limb, radix] at *
+    omega
+  rw [Nat.mod_eq_of_lt hcross, Nat.mod_eq_of_lt hmid]
+  have hshift : middle * limb % radix = middle % limb * limb := by
+    simp only [limb, radix]
+    omega
+  rw [hshift]
+  have houter : lh / limb + (hl / limb + middle / limb) < radix :=
+    (Nat.le_add_left _ hh).trans_lt hhi
+  have hinner : hl / limb + middle / limb < radix :=
+    (Nat.le_add_left _ (lh / limb)).trans_lt houter
+  rw [Nat.mod_eq_of_lt hlo, Nat.mod_eq_of_lt hinner, Nat.mod_eq_of_lt houter, Nat.mod_eq_of_lt hhi]
+  exact ⟨hfull.1.symm, hfull.2.symm⟩
+
+private theorem mul_lane (a b : Lanes64) (i : Fin 4) :
+    (mul a b i).toNat = Goldilocks.mul (a i).toNat (b i).toNat := by
+  let prod := mulWideEpu64 a b
+  have ⟨hlo, hhi⟩ := wideProductHalves a b i
+  have hlow := Nat.mod_lt (prod.2 i).toNat (by decide : 0 < limb)
+  have hshift : (prod.2 i).toNat % limb * limb < radix :=
+    by
+      change (prod.2 i).toNat % limb * limb < limb * limb
+      exact Nat.mul_lt_mul_of_pos_right hlow (by decide)
+  have hfold : (radix + (prod.2 i).toNat % limb * limb - (prod.2 i).toNat % limb) % radix =
+      (prod.2 i).toNat % limb * epsilon := by
+    simp only [radix, limb, epsilon] at *
+    omega
+  simp only [mul, add_lane, sub_lane, right32, subBits, left32, andLow]
+  rw [show ((mulWideEpu64 a b).2 i).toNat % limb * limb % radix = _ from Nat.mod_eq_of_lt hshift,
+    show (radix + ((mulWideEpu64 a b).2 i).toNat % limb * limb - _ ) % radix = _ from hfold, hlo, hhi]
+  rfl
+
+private theorem halve_lane (a : Lanes64) (i : Fin 4) :
+    (halve a i).toNat = Goldilocks.halve (a i).toNat := by
+  have ha : (a i).toNat < radix := (a i).isLt
+  have hparity : (andEpi64 a (splat 1) i).toNat = (a i).toNat % 2 := by
+    simp only [andEpi64, splat, BitVec.toNat_and]
+    rw [show (BitVec.ofNat 64 1).toNat = 2 ^ 1 - 1 by decide,
+      Nat.and_two_pow_sub_one_eq_mod]
+  have hsign : (andEpi64 a (splat 1) i).toInt = ((a i).toNat % 2 : ℕ) := by
+    rw [BitVec.toInt_eq_msb_cond, BitVec.msb_eq_decide, hparity]
+    simp
+    omega
+  have hh : (p + 1) / 2 < radix := by decide
+  have hmask : cmpgtEpi64 (andEpi64 a (splat 1)) (splat 0) i =
+      if (a i).toNat % 2 = 1 then (-1 : BitVec 64) else 0 := by
+    have hzero : (splat 0 i).toInt = 0 := rfl
+    simp only [cmpgtEpi64, BitVec.slt, hsign, hzero, decide_eq_true_eq]
+    have hiff : (0 : Int) < ↑((a i).toNat % 2) ↔ (a i).toNat % 2 = 1 := by omega
+    simp only [hiff]
+  simp only [halve, addBits, srliEpi64, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [andEpi64, hmask]
+  have hc := mask_correction (decide ((a i).toNat % 2 = 1)) ((p + 1) / 2) hh
+  simp only [decide_eq_true_eq] at hc
+  rw [show splat ((p + 1) / 2) i = BitVec.ofNat 64 ((p + 1) / 2) from rfl, hc]
+  simp only [Goldilocks.halve, p, radix]
+  split_ifs <;> omega
+
+/-- Both words are valid and denote the same field element. -/
+def Equivalent (a b : ℕ) : Prop := a ∈ V ∧ b ∈ V ∧ interp a = interp b
+
+private theorem equiv_self {a : ℕ} (h : a ∈ V) : Equivalent a a := ⟨h, h, rfl⟩
+
+theorem add_equivalent (a b : Lanes64) (i : Fin 4) :
+    Equivalent (add a b i).toNat (Goldilocks.add (a i).toNat (b i).toNat) := by
+  rw [add_lane]
+  exact equiv_self (add_correct (a i).isLt (b i).isLt).1
+
+theorem sub_equivalent (a b : Lanes64) (i : Fin 4) :
+    Equivalent (sub a b i).toNat (Goldilocks.sub (a i).toNat (b i).toNat) := by
+  rw [sub_lane]
+  exact equiv_self (sub_correct (a i).isLt (b i).isLt).1
+
+theorem neg_equivalent (a : Lanes64) (i : Fin 4) :
+    Equivalent (neg a i).toNat (Goldilocks.neg (a i).toNat) := by
+  rw [neg, sub_lane]
+  exact equiv_self (neg_correct (a i).isLt).1
+
+theorem mul_equivalent (a b : Lanes64) (i : Fin 4) :
+    Equivalent (mul a b i).toNat (Goldilocks.mul (a i).toNat (b i).toNat) := by
+  rw [mul_lane]
+  exact equiv_self (mul_correct (a i).isLt (b i).isLt).1
+
+theorem square_equivalent (a : Lanes64) (i : Fin 4) :
+    Equivalent (square a i).toNat (Goldilocks.square (a i).toNat) :=
+  mul_equivalent a a i
+
+theorem halve_equivalent (a : Lanes64) (i : Fin 4) :
+    Equivalent (halve a i).toNat (Goldilocks.halve (a i).toNat) := by
+  rw [halve_lane]
+  exact equiv_self (halve_correct (a i).isLt).1
+
+private theorem blocks (k : Nat) (hk : Interleave.validBlock 4 k) :
+    k = 1 ∨ k = 2 ∨ k = 4 := by
+  have hbound := Nat.le_of_dvd (by decide : 0 < 4) hk.2
+  exact (by decide : ∀ i : Fin 5, 0 < i.val ∧ i.val ∣ 4 →
+    i.val = 1 ∨ i.val = 2 ∨ i.val = 4) ⟨k, by omega⟩ hk
+
+private theorem recombine (word : BitVec 64) :
+    (((word.extractLsb' 32 32).zeroExtend 64 <<< 32) |||
+      (word.extractLsb' 0 32).zeroExtend 64) = word := by
+  calc
+    _ = (word.extractLsb' 32 32 ++ word.extractLsb' 0 32 : BitVec 64) := by
+      simp only [BitVec.append_def, BitVec.shiftLeftZeroExtend_eq, BitVec.setWidth'_eq,
+        BitVec.zeroExtend_eq_setWidth]
+    _ = _ := BitVec.extractLsb'_append_extractLsb'
+
+theorem interleave_correct (a b : Lanes64) (k : ℕ) :
+    (Interleave.validBlock 4 k →
+      interleave a b k = some (Interleave.reference k a b false, Interleave.reference k a b true)) ∧
+    (¬Interleave.validBlock 4 k → interleave a b k = none) := by
+  refine ⟨?_, ?_⟩
+  · intro hk
+    rcases blocks k hk with rfl | rfl | rfl <;>
+      apply congrArg some <;> apply Prod.ext <;> funext i <;>
+      rcases (by decide : ∀ j : Fin 4, j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3) i with
+        rfl | rfl | rfl | rfl <;>
+      first | rfl | exact recombine _
+  · intro invalid
+    unfold interleave
+    split <;> first | rfl | exact (invalid (by unfold Interleave.validBlock; decide)).elim
+
+end StarkFieldGen.Goldilocks.AVX2

@@ -65,12 +65,33 @@ impl Backend {
     }
 
     fn templates_digest(self) -> String {
-        hex_digest(format!(
+        let mut records = format!(
             "{}  generator/templates/babybear/{}.rs\n{}  generator/templates/babybear/packed_ops.rs\n{}  generator/templates/mersenne31/{}.rs\n{}  generator/templates/mersenne31/packing.rs\n",
             hex_digest(self.template().as_bytes()), self.name(), hex_digest(PACKED_OPS.as_bytes()),
             hex_digest(self.mersenne_template().as_bytes()), self.name(),
             hex_digest(include_bytes!("../templates/mersenne31/packing.rs")),
-        ).as_bytes())
+        );
+        if self == Self::Avx2 {
+            for (path, source) in [
+                ("avx2.rs", include_str!("../templates/goldilocks/avx2.rs")),
+                (
+                    "avx2_intrinsics.rs",
+                    include_str!("../templates/goldilocks/avx2_intrinsics.rs"),
+                ),
+                (
+                    "packing.rs",
+                    include_str!("../templates/goldilocks/packing.rs"),
+                ),
+            ] {
+                writeln!(
+                    records,
+                    "{}  generator/templates/goldilocks/{path}",
+                    hex_digest(source.as_bytes())
+                )
+                .unwrap();
+            }
+        }
+        hex_digest(records.as_bytes())
     }
 
     fn packing(self) -> (&'static str, usize) {
@@ -248,7 +269,11 @@ pub fn approve(
 ///
 /// Architecture and CPU features stay in Rust cfg predicates. The build script adds the
 /// exact conformance target, including vendor, operating system, and ABI.
-pub fn print_selection(backends: &[ApprovedBackend]) -> (String, Option<String>) {
+pub fn print_selection(
+    backends: &[ApprovedBackend],
+    scalar: &str,
+    word_bits: usize,
+) -> (String, Option<String>) {
     let mut packing = String::new();
     let mut build = String::from(
         "fn main() {\n    let target = std::env::var(\"TARGET\").expect(\"Cargo TARGET\");\n",
@@ -262,7 +287,8 @@ pub fn print_selection(backends: &[ApprovedBackend]) -> (String, Option<String>)
             continue;
         }
         let (name, arch, ..) = backend.model_inputs();
-        let (packed, width) = backend.packing();
+        let (packed, words32) = backend.packing();
+        let width = words32 * 32 / word_bits;
         let conditions = candidates
             .iter()
             .enumerate()
@@ -321,7 +347,7 @@ pub fn print_selection(backends: &[ApprovedBackend]) -> (String, Option<String>)
     } else {
         format!("#[cfg(not(any({})))]\n", earlier.join(", "))
     };
-    writeln!(packing, "{fallback}pub type Packing = BabyBear;").unwrap();
+    writeln!(packing, "{fallback}pub type Packing = {scalar};").unwrap();
     writeln!(packing, "{fallback}pub const PACKING_WIDTH: usize = 1;").unwrap();
     writeln!(
         packing,
@@ -422,7 +448,7 @@ mod tests {
     #[test]
     fn every_required_feature_is_guarded_by_the_selector() {
         let approved = check(&fixture()).unwrap();
-        let (cfg, script) = print_selection(&[approved]);
+        let (cfg, script) = print_selection(&[approved], "BabyBear", 32);
         assert!(
             cfg.contains("all(sfg_avx2_0, target_feature = \"avx\", target_feature = \"avx2\")")
         );
@@ -431,7 +457,7 @@ mod tests {
         assert!(script
             .unwrap()
             .contains(&format!("if target == {TARGET:?}")));
-        let (fallback, script) = print_selection(&[]);
+        let (fallback, script) = print_selection(&[], "BabyBear", 32);
         assert!(script.is_none());
         assert!(!fallback.contains("PackedAvx2"));
     }

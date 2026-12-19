@@ -330,7 +330,7 @@ impl Requirement {
         }
     }
 
-    pub fn with_modulus(self, modulus: u64) -> Self {
+    pub const fn with_modulus(self, modulus: u64) -> Self {
         Self { modulus, ..self }
     }
 
@@ -355,7 +355,7 @@ impl Requirement {
         }
     }
 
-    const fn mersenne_packed(
+    const fn non_canonical_packed(
         backend: &'static str,
         op: &'static str,
         recipe: PackedRecipeKind,
@@ -422,23 +422,40 @@ pub const GOLDILOCKS_SCALAR: &[Requirement] = &[
     Requirement::goldilocks_scalar("from_unchecked"),
 ];
 
+pub const GOLDILOCKS_PACKED: &[Requirement] = &[
+    Requirement::non_canonical_packed("avx2", "add", PackedRecipeKind::Add)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "sub", PackedRecipeKind::Sub)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "neg", PackedRecipeKind::Neg)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "mul", PackedRecipeKind::Mul)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "square", PackedRecipeKind::Square)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "halve", PackedRecipeKind::Halve)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "interleave", PackedRecipeKind::Interleave)
+        .with_modulus(GOLDILOCKS_MODULUS),
+];
+
 pub const KOALABEAR_MODULUS: u64 = 0x7f00_0001;
 
 pub const MERSENNE31_PACKED: &[Requirement] = &[
-    Requirement::mersenne_packed("avx2", "add", PackedRecipeKind::Add),
-    Requirement::mersenne_packed("avx2", "sub", PackedRecipeKind::Sub),
-    Requirement::mersenne_packed("avx2", "neg", PackedRecipeKind::Neg),
-    Requirement::mersenne_packed("avx2", "mul", PackedRecipeKind::Mul),
-    Requirement::mersenne_packed("avx2", "square", PackedRecipeKind::Square),
-    Requirement::mersenne_packed("avx2", "halve", PackedRecipeKind::Halve),
-    Requirement::mersenne_packed("avx2", "interleave", PackedRecipeKind::Interleave),
-    Requirement::mersenne_packed("neon", "add", PackedRecipeKind::Add),
-    Requirement::mersenne_packed("neon", "sub", PackedRecipeKind::Sub),
-    Requirement::mersenne_packed("neon", "neg", PackedRecipeKind::Neg),
-    Requirement::mersenne_packed("neon", "mul", PackedRecipeKind::Mul),
-    Requirement::mersenne_packed("neon", "square", PackedRecipeKind::Square),
-    Requirement::mersenne_packed("neon", "halve", PackedRecipeKind::Halve),
-    Requirement::mersenne_packed("neon", "interleave", PackedRecipeKind::Interleave),
+    Requirement::non_canonical_packed("avx2", "add", PackedRecipeKind::Add),
+    Requirement::non_canonical_packed("avx2", "sub", PackedRecipeKind::Sub),
+    Requirement::non_canonical_packed("avx2", "neg", PackedRecipeKind::Neg),
+    Requirement::non_canonical_packed("avx2", "mul", PackedRecipeKind::Mul),
+    Requirement::non_canonical_packed("avx2", "square", PackedRecipeKind::Square),
+    Requirement::non_canonical_packed("avx2", "halve", PackedRecipeKind::Halve),
+    Requirement::non_canonical_packed("avx2", "interleave", PackedRecipeKind::Interleave),
+    Requirement::non_canonical_packed("neon", "add", PackedRecipeKind::Add),
+    Requirement::non_canonical_packed("neon", "sub", PackedRecipeKind::Sub),
+    Requirement::non_canonical_packed("neon", "neg", PackedRecipeKind::Neg),
+    Requirement::non_canonical_packed("neon", "mul", PackedRecipeKind::Mul),
+    Requirement::non_canonical_packed("neon", "square", PackedRecipeKind::Square),
+    Requirement::non_canonical_packed("neon", "halve", PackedRecipeKind::Halve),
+    Requirement::non_canonical_packed("neon", "interleave", PackedRecipeKind::Interleave),
 ];
 
 pub const BABYBEAR_MUL: Requirement = Requirement {

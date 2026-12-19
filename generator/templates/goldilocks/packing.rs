@@ -46,6 +46,35 @@ impl Hash for Goldilocks {
     }
 }
 
-pub type Packing = Goldilocks;
-pub const PACKING_WIDTH: usize = 1;
-pub const BACKEND_ID: &str = "fallback";
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct PackedAvx2([Goldilocks; 4]);
+
+impl PackedAvx2 {
+    pub const WIDTH: usize = 4;
+
+    pub fn from_fn(f: impl FnMut(usize) -> Goldilocks) -> Self {
+        Self(core::array::from_fn(f))
+    }
+
+    pub fn as_slice(&self) -> &[Goldilocks] {
+        &self.0
+    }
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+impl PackedAvx2 {
+    #[inline]
+    pub fn to_register(self) -> core::arch::x86_64::__m256i {
+        // SAFETY: The register and the transparent array contain the same four 64-bit words.
+        unsafe { core::mem::transmute(self) }
+    }
+
+    #[inline]
+    pub fn from_register(value: core::arch::x86_64::__m256i) -> Self {
+        // SAFETY: All four 64-bit words are initialized and each bit pattern is valid.
+        unsafe { core::mem::transmute(value) }
+    }
+}
+
+include!("packing_backend.rs");

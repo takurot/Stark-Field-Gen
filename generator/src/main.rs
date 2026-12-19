@@ -16,9 +16,9 @@ use stark_field_gen::manifest::{
     GOLDILOCKS_MODULUS, KOALABEAR_MODULUS, MERSENNE31_MODULUS, P0_REQUIRED,
 };
 use stark_field_gen::print::{
-    configure_features, print_crate, print_extensions, print_mersenne_constants,
-    print_mersenne_packing, print_montgomery_constants, print_package, print_packing,
-    print_two_adic_constants, CONSTANT_TESTS,
+    configure_features, print_crate, print_extensions, print_goldilocks_packing,
+    print_mersenne_constants, print_mersenne_packing, print_montgomery_constants, print_package,
+    print_packing, print_two_adic_constants, CONSTANT_TESTS,
 };
 
 use verify::{Error, FieldConstants};
@@ -344,10 +344,7 @@ extern crate serde_json;
         );
         lib.push_str(&print_two_adic_constants(&constants, "u64"));
         lib.push_str("\npub mod packing;\n");
-        files.push((
-            "src/packing.rs",
-            include_str!("../templates/goldilocks/packing.rs").into(),
-        ));
+        files.extend(print_goldilocks_packing(&approved, &ops));
     } else {
         lib.insert_str(
             0,
