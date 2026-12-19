@@ -11,6 +11,7 @@ avx2	sign_epi32	avx2
 avx2	slli_epi64_31	avx2
 avx2	slli_epi64_32	avx2
 avx2	srli_epi32_1	avx2
+avx2	srli_epi64_1	avx2
 avx2	srli_epi64_31	avx2
 avx2	srli_epi64_32	avx2
 avx2	srli_epi64_32_lanes	avx2

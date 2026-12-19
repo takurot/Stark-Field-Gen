@@ -48,6 +48,10 @@ templates_hash() {
     if [[ "$backend" == avx512 ]]; then
         inputs+=(generator/templates/babybear/avx512_common.rs)
     fi
+    if [[ "$backend" == avx2 ]]; then
+        inputs+=(generator/templates/goldilocks/avx2.rs
+            generator/templates/goldilocks/avx2_intrinsics.rs generator/templates/goldilocks/packing.rs)
+    fi
     shasum -a 256 "${inputs[@]}" | shasum -a 256 | cut -d ' ' -f 1
 }
 model_sha=$(hash "$model")

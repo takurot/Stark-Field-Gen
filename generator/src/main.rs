@@ -13,12 +13,12 @@ use stark_field_gen::backend::{approve_packing, ApprovedBackend, Backend};
 use stark_field_gen::config::{valid_package_name, Architecture, Config};
 use stark_field_gen::manifest::{
     bundled_babybear_mul, collate, hex_digest, Collated, CollatedCode, BABYBEAR_MUL,
-    KOALABEAR_MODULUS, MERSENNE31_MODULUS, P0_REQUIRED,
+    GOLDILOCKS_MODULUS, KOALABEAR_MODULUS, MERSENNE31_MODULUS, P0_REQUIRED,
 };
 use stark_field_gen::print::{
-    configure_features, print_crate, print_extensions, print_mersenne_constants,
-    print_mersenne_packing, print_montgomery_constants, print_package, print_packing,
-    CONSTANT_TESTS,
+    configure_features, print_crate, print_extensions, print_goldilocks_packing,
+    print_mersenne_constants, print_mersenne_packing, print_montgomery_constants, print_package,
+    print_packing, print_two_adic_constants, CONSTANT_TESTS,
 };
 
 use verify::{Error, FieldConstants};
@@ -285,7 +285,9 @@ fn write_configured(
         revision.as_deref().unwrap_or("unverified"),
         &ops,
     );
-    let description = if config.field.modulus == MERSENNE31_MODULUS {
+    let description = if config.field.modulus == GOLDILOCKS_MODULUS {
+        "Goldilocks scalar arithmetic over all 64-bit words."
+    } else if config.field.modulus == MERSENNE31_MODULUS {
         "Mersenne31 scalar arithmetic with 31-bit storage."
     } else {
         "BabyBear scalar Montgomery multiplication."
@@ -336,6 +338,14 @@ extern crate serde_json;
         lib.push_str("\npub mod packing;\n\n");
         lib.push_str(&print_mersenne_constants(&constants));
         files.extend(print_mersenne_packing(&approved, &ops, &extensions));
+    } else if let Some(FieldConstants::Goldilocks(constants)) = constants {
+        *lib = lib.replace(
+            "#![forbid(unsafe_code)]",
+            "#![deny(unsafe_op_in_unsafe_fn)]",
+        );
+        lib.push_str(&print_two_adic_constants(&constants, "u64"));
+        lib.push_str("\npub mod packing;\n");
+        files.extend(print_goldilocks_packing(&approved, &ops));
     } else {
         lib.insert_str(
             0,
@@ -346,7 +356,7 @@ extern crate serde_json;
             "**WARNING: UNVERIFIED.** No Lean verification succeeded for this crate.\n\n",
         );
     }
-    if manifest.is_some() {
+    if manifest.is_some() && config.field.modulus != GOLDILOCKS_MODULUS {
         readme.push_str("\nThe optional `plonky3` feature exposes the packed value trait and requires `alloc`.\n");
     }
     if manifest.is_some() {

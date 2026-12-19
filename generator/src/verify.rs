@@ -8,8 +8,9 @@ use serde_json::Value;
 use stark_field_gen::config::{Architecture, Config};
 use stark_field_gen::manifest::{
     collate_configured, configured_inputs_digest, hex_digest, BinomialExtension, Collated,
-    Mersenne31Constants, MontgomeryConstants, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
-    KOALABEAR_MODULUS, MERSENNE31_MODULUS, MERSENNE31_PACKED, MERSENNE31_SCALAR,
+    Mersenne31Constants, TwoAdicConstants, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
+    GOLDILOCKS_MODULUS, GOLDILOCKS_PACKED, GOLDILOCKS_SCALAR, KOALABEAR_MODULUS,
+    MERSENNE31_MODULUS, MERSENNE31_PACKED, MERSENNE31_SCALAR,
 };
 
 pub struct Error {
@@ -41,8 +42,9 @@ impl Error {
 }
 
 pub enum FieldConstants {
-    Montgomery(MontgomeryConstants),
+    Montgomery(TwoAdicConstants),
     Mersenne31(Mersenne31Constants),
+    Goldilocks(TwoAdicConstants),
 }
 
 pub struct Verified {
@@ -56,13 +58,34 @@ pub struct Verified {
 }
 
 pub fn require_supported_field(config: &Config) -> Result<(), Error> {
-    if ![BABYBEAR_MUL.modulus, KOALABEAR_MODULUS, MERSENNE31_MODULUS]
-        .contains(&config.field.modulus)
+    if ![
+        BABYBEAR_MUL.modulus,
+        KOALABEAR_MODULUS,
+        MERSENNE31_MODULUS,
+        GOLDILOCKS_MODULUS,
+    ]
+    .contains(&config.field.modulus)
     {
         return Err(Error::verification(
             "no certificates are available for field.modulus",
         ));
     }
+    let architectures = &config.targets.architectures;
+    if config.field.modulus == GOLDILOCKS_MODULUS
+        && (architectures
+            .iter()
+            .any(|arch| !matches!(arch, Architecture::Fallback | Architecture::Avx2))
+            || config.integrations.plonky3_compat
+            || config.integrations.generate_benches
+            || config.integrations.serde
+            || config.integrations.bytemuck
+            || config.integrations.rand)
+    {
+        return Err(Error::verification(
+            "Goldilocks currently supports fallback and AVX2 with integrations disabled",
+        ));
+    }
+
     if !config
         .targets
         .architectures
@@ -198,7 +221,13 @@ fn read_verified(
     let modulus = parsed.field.modulus;
     let avx512 = parsed.targets.architectures.contains(&Architecture::Avx512);
     let enabled = |req: &&stark_field_gen::manifest::Requirement| req.backend != "avx512" || avx512;
-    let required: Vec<_> = if modulus == MERSENNE31_MODULUS {
+    let required: Vec<_> = if modulus == GOLDILOCKS_MODULUS {
+        GOLDILOCKS_SCALAR
+            .iter()
+            .chain(GOLDILOCKS_PACKED)
+            .copied()
+            .collect()
+    } else if modulus == MERSENNE31_MODULUS {
         MERSENNE31_SCALAR
             .iter()
             .chain(MERSENNE31_PACKED)
@@ -215,7 +244,13 @@ fn read_verified(
     };
     let collated = collate_configured(output, repo, revision, &required, config)
         .map_err(Error::verification)?;
-    let (constants, extensions) = if modulus == MERSENNE31_MODULUS {
+    let (constants, extensions) = if modulus == GOLDILOCKS_MODULUS {
+        let constants = collated.manifest.goldilocks_constants.ok_or_else(|| {
+            Error::verification("verified manifest is missing Goldilocks constants")
+        })?;
+        constants.check(modulus).map_err(Error::verification)?;
+        (FieldConstants::Goldilocks(constants), Vec::new())
+    } else if modulus == MERSENNE31_MODULUS {
         let constants = collated.manifest.mersenne31_constants.ok_or_else(|| {
             Error::verification("verified manifest is missing Mersenne31 constants")
         })?;

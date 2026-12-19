@@ -1,0 +1,80 @@
+use core::cmp::Ordering;
+use core::hash::{Hash, Hasher};
+
+/// A Goldilocks element. Every 64-bit word is a valid representative.
+#[derive(Clone, Copy, Default)]
+#[repr(transparent)]
+pub struct Goldilocks(u64);
+
+impl Goldilocks {
+    pub const fn from_raw(word: u64) -> Self {
+        Self(word)
+    }
+
+    pub const fn to_raw(self) -> u64 {
+        self.0
+    }
+
+    pub fn as_canonical_u64(self) -> u64 {
+        crate::as_canonical_u64(self.0)
+    }
+}
+
+impl PartialEq for Goldilocks {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_canonical_u64() == other.as_canonical_u64()
+    }
+}
+
+impl Eq for Goldilocks {}
+
+impl Ord for Goldilocks {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.as_canonical_u64().cmp(&other.as_canonical_u64())
+    }
+}
+
+impl PartialOrd for Goldilocks {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Hash for Goldilocks {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.as_canonical_u64().hash(state);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct PackedAvx2([Goldilocks; 4]);
+
+impl PackedAvx2 {
+    pub const WIDTH: usize = 4;
+
+    pub fn from_fn(f: impl FnMut(usize) -> Goldilocks) -> Self {
+        Self(core::array::from_fn(f))
+    }
+
+    pub fn as_slice(&self) -> &[Goldilocks] {
+        &self.0
+    }
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+impl PackedAvx2 {
+    #[inline]
+    pub fn to_register(self) -> core::arch::x86_64::__m256i {
+        // SAFETY: The register and the transparent array contain the same four 64-bit words.
+        unsafe { core::mem::transmute(self) }
+    }
+
+    #[inline]
+    pub fn from_register(value: core::arch::x86_64::__m256i) -> Self {
+        // SAFETY: All four 64-bit words are initialized and each bit pattern is valid.
+        unsafe { core::mem::transmute(value) }
+    }
+}
+
+include!("packing_backend.rs");
