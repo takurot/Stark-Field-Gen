@@ -547,7 +547,11 @@ jobs:
         run: |
           ship=true
           if [[ "$FIELD" == goldilocks && "$BACKEND" == neon ]]; then
-            ship=$(jq -er '.ship | tostring' docs/acceptance/goldilocks-neon.json)
+            if [[ -f docs/acceptance/goldilocks-neon.json ]]; then
+              ship=$(jq -er '.ship | tostring' docs/acceptance/goldilocks-neon.json)
+            else
+              ship=false
+            fi
           fi
           echo "enabled=$ship" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
