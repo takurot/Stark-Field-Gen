@@ -251,10 +251,11 @@ jobs:
           sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' \
             -e 's/^serde = false/serde = true/' \
+            -e 's/^generate_benches = false/generate_benches = true/' \
             examples/goldilocks-fallback.toml > target/goldilocks-avx2.toml
           cargo run --locked -- generate --config target/goldilocks-avx2.toml \
             --conformance-dir target/conformance --out target/native-goldilocks
-          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512", "neon"]' target/native-goldilocks/PROVENANCE.json
+          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512"]' target/native-goldilocks/PROVENANCE.json
           CARGO_TARGET_DIR="$PWD/target/goldilocks-native-build" \
             cargo test --locked --all-features --manifest-path target/native-goldilocks/Cargo.toml --lib \
             | tee target/goldilocks-avx2.log
@@ -372,6 +373,7 @@ jobs:
             target/native-goldilocks/build.rs
             target/native-goldilocks/Cargo.*
             target/native-goldilocks/src/
+            target/native-goldilocks/benches/
           if-no-files-found: error
 
   generated-neon:
@@ -402,18 +404,17 @@ jobs:
         with:
           name: generated-native-goldilocks
           path: target/native-goldilocks
-      - name: Generated Goldilocks NEON arithmetic and interleave
+      - name: Generated Goldilocks fallback on AArch64
         env:
-          SFG_EXPECT_PACKING_WIDTH: 2
-          SFG_EXPECT_BACKEND: neon
+          SFG_EXPECT_PACKING_WIDTH: 1
+          SFG_EXPECT_BACKEND: fallback
           RUSTFLAGS: -C target-feature=+neon
         run: |
           set -o pipefail
           CARGO_TARGET_DIR="$PWD/target/goldilocks-neon-build" \
             cargo test --locked --all-features --manifest-path target/native-goldilocks/Cargo.toml --lib \
             | tee target/goldilocks-neon.log
-          grep -F 'test packing::neon::packed_tests::arithmetic_matches_scalar ... ok' target/goldilocks-neon.log
-          grep -F 'test packing::neon::packed_tests::interleave_matches_the_block_transpose ... ok' target/goldilocks-neon.log
+          grep -F 'test packing::plonky3_tests::offset_slice_and_interleave_match_the_pinned_packing ... ok' target/goldilocks-neon.log
           grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/goldilocks-neon.log
           grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/goldilocks-neon.log
 

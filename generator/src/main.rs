@@ -158,6 +158,13 @@ fn approved_packing(
     revision: &str,
     collated: &[Collated],
 ) -> Vec<ApprovedBackend> {
+    let goldilocks_neon = config.field.modulus != GOLDILOCKS_MODULUS
+        || serde_json::from_str::<serde_json::Value>(include_str!(
+            "../../docs/acceptance/goldilocks-neon.json"
+        ))
+        .expect("the checked-in Goldilocks NEON decision must be valid JSON")["ship"]
+            .as_bool()
+            .expect("the Goldilocks NEON decision must have a boolean ship field");
     config
         .targets
         .architectures
@@ -165,6 +172,7 @@ fn approved_packing(
         .filter_map(|arch| {
             let backend = match arch {
                 Architecture::Avx2 => Backend::Avx2,
+                Architecture::Neon if !goldilocks_neon => return None,
                 Architecture::Neon => Backend::Neon,
                 Architecture::Avx512 => Backend::Avx512,
                 Architecture::Fallback => return None,
@@ -371,6 +379,7 @@ extern crate serde_json;
             let (name, path) = match config.field.modulus {
                 KOALABEAR_MODULUS => ("koalabear", "benches/koalabear.rs"),
                 MERSENNE31_MODULUS => ("mersenne31", "benches/mersenne31.rs"),
+                GOLDILOCKS_MODULUS => ("goldilocks", "benches/goldilocks.rs"),
                 _ => ("babybear", "benches/babybear.rs"),
             };
             cargo.push_str(&format!(
@@ -482,6 +491,7 @@ fn specialize_koalabear(files: &mut [(&str, String)]) {
 fn print_benchmark(config: &Config) -> String {
     let template = include_str!("../templates/babybear/bench.rs");
     let ntt = config.field.modulus != MERSENNE31_MODULUS;
+    let goldilocks = config.field.modulus == GOLDILOCKS_MODULUS;
     let mut benchmark = template.to_owned();
     for (tag, code) in [
         ("// __sfg_ntt_extern", "extern crate p3_dft;"),
@@ -497,6 +507,17 @@ fn print_benchmark(config: &Config) -> String {
         benchmark = benchmark
             .replace("BabyBear", "Mersenne31")
             .replace("p3_baby_bear", "p3_mersenne_31");
+    }
+    if goldilocks {
+        benchmark = benchmark
+            .replace("BabyBear", "Goldilocks")
+            .replace("p3_baby_bear", "p3_goldilocks")
+            .replace("PrimeField32", "PrimeField64")
+            .replace("as_canonical_u32", "as_canonical_u64")
+            .replace("seed: u32", "seed: u64")
+            .replace("word >> 17", "word >> 7")
+            .replace("word << 5", "word << 17")
+            .replace("F::from_u32(word)", "F::from_u64(word)");
     }
     benchmark.replace("__sfg_package", &config.package.name.replace('-', "_"))
 }

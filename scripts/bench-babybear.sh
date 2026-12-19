@@ -8,7 +8,7 @@ fi
 : "${SFG_BENCH_BACKEND:?set the expected backend}"
 field=${SFG_BENCH_FIELD:-babybear}
 case "$field" in
-    babybear|koalabear|mersenne31) ;;
+    babybear|koalabear|mersenne31|goldilocks) ;;
     *) printf 'Unknown benchmark field %s\n' "$field" >&2; exit 2 ;;
 esac
 

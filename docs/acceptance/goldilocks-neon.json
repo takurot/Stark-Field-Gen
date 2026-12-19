@@ -1,0 +1,45 @@
+{
+  "backend": "neon/2",
+  "comparison": "neon/2",
+  "cpu": "Neoverse-N2",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "rustflags": "-C target-cpu=generic -C target-feature=+neon",
+  "arithmetic_elements": 1024,
+  "kernel_elements": 4096,
+  "samples": 40,
+  "minimum_ratio": 0.95,
+  "ship": false,
+  "operations": {
+    "add": {
+      "generated_elements_per_second": 1651082266.567235,
+      "upstream_elements_per_second": 1859428318.223547,
+      "ratio": 0.8879515549944077
+    },
+    "mul": {
+      "generated_elements_per_second": 293942823.01123047,
+      "upstream_elements_per_second": 755574203.6933045,
+      "ratio": 0.3890323697850131
+    },
+    "square": {
+      "generated_elements_per_second": 323957220.4278714,
+      "upstream_elements_per_second": 805870381.4410297,
+      "ratio": 0.40199668319932824
+    },
+    "dot": {
+      "generated_elements_per_second": 237263612.75694266,
+      "upstream_elements_per_second": 594030454.8507506,
+      "ratio": 0.399413213278021
+    },
+    "ntt": {
+      "generated_elements_per_second": 17851067.602715198,
+      "upstream_elements_per_second": 41800425.920564756,
+      "ratio": 0.4270546820895651
+    }
+  },
+  "revision": "5653a5b71058d0e17b79290721799ee633fa9fed",
+  "attempt": "1",
+  "run_id": "50505054104",
+  "evidence_url": "https://github.com/takurot/Stark-Field-Gen/actions/runs/50505054104/job/155855412750",
+  "artifact": "goldilocks-neon-decision-1",
+  "rationale": "The native Neoverse-N2 candidate is below the required 95% median throughput on all five operations. AArch64 builds select the scalar fallback."
+}

@@ -70,12 +70,6 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
             "no certificates are available for field.modulus",
         ));
     }
-    if config.field.modulus == GOLDILOCKS_MODULUS && config.integrations.generate_benches {
-        return Err(Error::verification(
-            "Goldilocks benchmark generation is pending",
-        ));
-    }
-
     if !config
         .targets
         .architectures
