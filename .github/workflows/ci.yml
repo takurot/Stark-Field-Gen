@@ -586,8 +586,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, ubuntu-latest]
-        slot: [1, 2]
+        platform: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
+        slot: [1, 2, 3]
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
