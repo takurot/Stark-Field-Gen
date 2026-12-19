@@ -214,7 +214,7 @@ fn print_goldilocks_scalar(c: &Collated) -> String {
         "add" => {
             r#"#[inline]
 pub fn add(a: u64, b: u64) -> u64 {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
     if b < MODULUS {
         // When b is canonical, adding EPSILON after a carry cannot carry again.
         return add_single_carry(a, b);
@@ -224,6 +224,9 @@ pub fn add(a: u64, b: u64) -> u64 {
     let (sum, carry) = a.overflowing_add(b);
     let (sum, carry) = sum.overflowing_add(u64::from(carry) * u64::from(u32::MAX));
     if carry {
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        keep_second_correction_branch();
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
         core::hint::cold_path();
         sum + u64::from(u32::MAX)
     } else {
@@ -237,7 +240,21 @@ pub fn add(a: u64, b: u64) -> u64 {
 pub fn sub(a: u64, b: u64) -> u64 {
     let (diff, borrow) = a.overflowing_sub(b);
     let (diff, borrow) = diff.overflowing_sub(u64::from(borrow) * u64::from(u32::MAX));
-    if borrow { diff - u64::from(u32::MAX) } else { diff }
+    if borrow {
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        keep_second_correction_branch();
+        diff - u64::from(u32::MAX)
+    } else {
+        diff
+    }
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+#[inline(always)]
+fn keep_second_correction_branch() {
+    // Keep code for the rare second correction outside the common butterfly path.
+    // SAFETY: The empty assembly has no operands and touches no flags, memory or stack.
+    unsafe { core::arch::asm!("", options(nomem, nostack, preserves_flags)); }
 }
 "#
         }
