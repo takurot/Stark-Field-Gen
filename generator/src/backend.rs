@@ -71,25 +71,26 @@ impl Backend {
             hex_digest(self.mersenne_template().as_bytes()), self.name(),
             hex_digest(include_bytes!("../templates/mersenne31/packing.rs")),
         );
-        if self == Self::Avx2 {
-            for (path, source) in [
+        let templates: &[(&str, &str)] = match self {
+            Self::Avx2 => &[
                 ("avx2.rs", include_str!("../templates/goldilocks/avx2.rs")),
                 (
                     "avx2_intrinsics.rs",
                     include_str!("../templates/goldilocks/avx2_intrinsics.rs"),
                 ),
-                (
-                    "packing.rs",
-                    include_str!("../templates/goldilocks/packing.rs"),
-                ),
-            ] {
-                writeln!(
-                    records,
-                    "{}  generator/templates/goldilocks/{path}",
-                    hex_digest(source.as_bytes())
-                )
-                .unwrap();
-            }
+            ],
+            Self::Neon => &[("neon.rs", include_str!("../templates/goldilocks/neon.rs"))],
+        };
+        for (path, source) in templates.iter().copied().chain([(
+            "packing.rs",
+            include_str!("../templates/goldilocks/packing.rs"),
+        )]) {
+            writeln!(
+                records,
+                "{}  generator/templates/goldilocks/{path}",
+                hex_digest(source.as_bytes())
+            )
+            .unwrap();
         }
         hex_digest(records.as_bytes())
     }

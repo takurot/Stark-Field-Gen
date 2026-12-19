@@ -77,4 +77,35 @@ impl PackedAvx2 {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct PackedNeon([Goldilocks; 2]);
+
+impl PackedNeon {
+    pub const WIDTH: usize = 2;
+
+    pub fn from_fn(f: impl FnMut(usize) -> Goldilocks) -> Self {
+        Self(core::array::from_fn(f))
+    }
+
+    pub fn as_slice(&self) -> &[Goldilocks] {
+        &self.0
+    }
+}
+
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+impl PackedNeon {
+    #[inline]
+    pub fn to_register(self) -> core::arch::aarch64::uint64x2_t {
+        // SAFETY: Both types contain two initialized 64-bit words.
+        unsafe { core::mem::transmute(self) }
+    }
+
+    #[inline]
+    pub fn from_register(value: core::arch::aarch64::uint64x2_t) -> Self {
+        // SAFETY: Both types contain two 64-bit words. Every word is a valid field lane.
+        unsafe { core::mem::transmute(value) }
+    }
+}
+
 include!("packing_backend.rs");

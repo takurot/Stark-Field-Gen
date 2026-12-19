@@ -100,6 +100,8 @@ def Required (p : ℕ) : Rep → Backend → OpKind → CertifiedCode → Prop
     p = Mersenne31.p ∧ code = kind ∧ mersenneAvx2Correct kind
   | .nonCanonical, .neon, .mersennePacked kind, .mersennePacked code =>
     p = Mersenne31.p ∧ code = kind ∧ mersenneNeonCorrect kind
+  | .nonCanonical, .neon, .goldilocksPacked kind, .goldilocksPacked code =>
+    p = Goldilocks.p ∧ code = kind ∧ goldilocksNeonCorrect kind
   | _, _, _, _ => False
 
 end StarkFieldGen
