@@ -70,6 +70,12 @@ private def montyAVX2Cert {p mu : ℕ} (params : Monty.Params p mu) (kind : Pack
   prog := .avx2Recipe ⟨kind, p, mu⟩
   spec := avx2Recipe_correct params kind
 
+private def montyAVX512Cert {p mu : ℕ} (params : Monty.Params p mu) (kind : PackedRecipeKind) :
+    VerifiedOp p .monty .avx512 (.packedRecipe kind) where
+  params := ⟨mu, params⟩
+  prog := .avx512Recipe ⟨kind, p, mu⟩
+  spec := avx512Recipe_correct params kind
+
 private def montyNEONCert {p mu : ℕ} (params : Monty.Params p mu) (kind : PackedRecipeKind) :
     VerifiedOp p .monty .neon (.packedRecipe kind) where
   params := ⟨mu, params⟩
@@ -132,6 +138,14 @@ def avx2MulCert := montyAVX2Cert params .mul
 def avx2SquareCert := montyAVX2Cert params .square
 def avx2HalveCert := montyAVX2Cert params .halve
 def avx2InterleaveCert := montyAVX2Cert params .interleave
+
+def avx512AddCert := montyAVX512Cert params .add
+def avx512SubCert := montyAVX512Cert params .sub
+def avx512NegCert := montyAVX512Cert params .neg
+def avx512MulCert := montyAVX512Cert params .mul
+def avx512SquareCert := montyAVX512Cert params .square
+def avx512HalveCert := montyAVX512Cert params .halve
+def avx512InterleaveCert := montyAVX512Cert params .interleave
 
 def neonAddCert := montyNEONCert params .add
 def neonSubCert := montyNEONCert params .sub
@@ -198,6 +212,14 @@ def avx2SquareCert := montyAVX2Cert params .square
 def avx2HalveCert := montyAVX2Cert params .halve
 def avx2InterleaveCert := montyAVX2Cert params .interleave
 
+def avx512AddCert := montyAVX512Cert params .add
+def avx512SubCert := montyAVX512Cert params .sub
+def avx512NegCert := montyAVX512Cert params .neg
+def avx512MulCert := montyAVX512Cert params .mul
+def avx512SquareCert := montyAVX512Cert params .square
+def avx512HalveCert := montyAVX512Cert params .halve
+def avx512InterleaveCert := montyAVX512Cert params .interleave
+
 def neonAddCert := montyNEONCert params .add
 def neonSubCert := montyNEONCert params .sub
 def neonNegCert := montyNEONCert params .neg
@@ -236,6 +258,12 @@ private def avx2Cert (kind : PackedRecipeKind) :
   prog := .mersennePacked kind
   spec := ⟨rfl, rfl, mersenneAvx2_correct kind⟩
 
+private def avx512Cert (kind : PackedRecipeKind) :
+    VerifiedOp p .nonCanonical .avx512 (.mersennePacked kind) where
+  params := ⟨rfl⟩
+  prog := .mersennePacked kind
+  spec := ⟨rfl, rfl, mersenneAvx512_correct kind⟩
+
 def avx2AddCert := avx2Cert .add
 def avx2SubCert := avx2Cert .sub
 def avx2NegCert := avx2Cert .neg
@@ -243,6 +271,14 @@ def avx2MulCert := avx2Cert .mul
 def avx2SquareCert := avx2Cert .square
 def avx2HalveCert := avx2Cert .halve
 def avx2InterleaveCert := avx2Cert .interleave
+
+def avx512AddCert := avx512Cert .add
+def avx512SubCert := avx512Cert .sub
+def avx512NegCert := avx512Cert .neg
+def avx512MulCert := avx512Cert .mul
+def avx512SquareCert := avx512Cert .square
+def avx512HalveCert := avx512Cert .halve
+def avx512InterleaveCert := avx512Cert .interleave
 
 private def neonCert (kind : PackedRecipeKind) :
     VerifiedOp p .nonCanonical .neon (.mersennePacked kind) where
@@ -309,6 +345,20 @@ def neonSquareCert := neonCert .square
 def neonHalveCert := neonCert .halve
 def neonInterleaveCert := neonCert .interleave
 
+private def avx512Cert (kind : PackedRecipeKind) :
+    VerifiedOp p .nonCanonical .avx512 (.goldilocksPacked kind) where
+  params := ⟨Or.inr rfl⟩
+  prog := .goldilocksPacked kind
+  spec := ⟨rfl, rfl, goldilocksAvx512_correct kind⟩
+
+def avx512AddCert := avx512Cert .add
+def avx512SubCert := avx512Cert .sub
+def avx512NegCert := avx512Cert .neg
+def avx512MulCert := avx512Cert .mul
+def avx512SquareCert := avx512Cert .square
+def avx512HalveCert := avx512Cert .halve
+def avx512InterleaveCert := avx512Cert .interleave
+
 end Goldilocks
 
 def phaseZeroCerts : List CertEntry := [cert% BabyBear.mulCert]
@@ -319,6 +369,10 @@ def allCerts : List CertEntry := [
   cert% BabyBear.canonicalCert, cert% BabyBear.canonical64Cert,
   cert% BabyBear.expCert, cert% BabyBear.inverseCert, cert% BabyBear.fromIntCert,
   cert% BabyBear.fromCheckedCert, cert% BabyBear.fromUncheckedCert,
+  cert% BabyBear.avx512AddCert, cert% BabyBear.avx512SubCert,
+  cert% BabyBear.avx512NegCert, cert% BabyBear.avx512MulCert,
+  cert% BabyBear.avx512SquareCert, cert% BabyBear.avx512HalveCert,
+  cert% BabyBear.avx512InterleaveCert,
   cert% BabyBear.avx2AddCert, cert% BabyBear.avx2SubCert,
   cert% BabyBear.avx2NegCert, cert% BabyBear.avx2MulCert,
   cert% BabyBear.avx2SquareCert, cert% BabyBear.avx2HalveCert,
@@ -331,6 +385,10 @@ def allCerts : List CertEntry := [
   cert% KoalaBear.canonicalCert, cert% KoalaBear.canonical64Cert,
   cert% KoalaBear.expCert, cert% KoalaBear.inverseCert, cert% KoalaBear.fromIntCert,
   cert% KoalaBear.fromCheckedCert, cert% KoalaBear.fromUncheckedCert,
+  cert% KoalaBear.avx512AddCert, cert% KoalaBear.avx512SubCert,
+  cert% KoalaBear.avx512NegCert, cert% KoalaBear.avx512MulCert,
+  cert% KoalaBear.avx512SquareCert, cert% KoalaBear.avx512HalveCert,
+  cert% KoalaBear.avx512InterleaveCert,
   cert% KoalaBear.avx2AddCert, cert% KoalaBear.avx2SubCert,
   cert% KoalaBear.avx2NegCert, cert% KoalaBear.avx2MulCert,
   cert% KoalaBear.avx2SquareCert, cert% KoalaBear.avx2HalveCert,
@@ -343,6 +401,10 @@ def allCerts : List CertEntry := [
   cert% Mersenne31.halveCert, cert% Mersenne31.canonicalCert, cert% Mersenne31.canonical64Cert,
   cert% Mersenne31.expCert, cert% Mersenne31.inverseCert, cert% Mersenne31.fromIntCert,
   cert% Mersenne31.fromCheckedCert, cert% Mersenne31.fromUncheckedCert,
+  cert% Mersenne31.avx512AddCert, cert% Mersenne31.avx512SubCert,
+  cert% Mersenne31.avx512NegCert, cert% Mersenne31.avx512MulCert,
+  cert% Mersenne31.avx512SquareCert, cert% Mersenne31.avx512HalveCert,
+  cert% Mersenne31.avx512InterleaveCert,
   cert% Mersenne31.avx2AddCert, cert% Mersenne31.avx2SubCert,
   cert% Mersenne31.avx2NegCert, cert% Mersenne31.avx2MulCert,
   cert% Mersenne31.avx2SquareCert, cert% Mersenne31.avx2HalveCert,
@@ -358,6 +420,9 @@ def allCerts : List CertEntry := [
   cert% Goldilocks.avx2AddCert, cert% Goldilocks.avx2SubCert, cert% Goldilocks.avx2NegCert,
   cert% Goldilocks.avx2MulCert, cert% Goldilocks.avx2SquareCert, cert% Goldilocks.avx2HalveCert,
   cert% Goldilocks.avx2InterleaveCert,
+  cert% Goldilocks.avx512AddCert, cert% Goldilocks.avx512SubCert, cert% Goldilocks.avx512NegCert,
+  cert% Goldilocks.avx512MulCert, cert% Goldilocks.avx512SquareCert, cert% Goldilocks.avx512HalveCert,
+  cert% Goldilocks.avx512InterleaveCert,
   cert% Goldilocks.neonAddCert, cert% Goldilocks.neonSubCert, cert% Goldilocks.neonNegCert,
   cert% Goldilocks.neonMulCert, cert% Goldilocks.neonSquareCert, cert% Goldilocks.neonHalveCert,
   cert% Goldilocks.neonInterleaveCert]
