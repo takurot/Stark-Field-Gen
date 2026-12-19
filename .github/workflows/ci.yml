@@ -140,17 +140,18 @@ jobs:
       - name: Select packing using current native conformance
         run: |
           set -o pipefail
-          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
             -e 's/^bytemuck = false/bytemuck = true/' -e 's/^rand = false/rand = true/' \
             -e 's/^generate_benches = false/generate_benches = true/' \
             examples/babybear-fallback.toml > target/babybear-native.toml
           cargo run --locked -- generate --config target/babybear-native.toml \
             --conformance-dir target/conformance --out target/native-babybear
-          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"] and
+          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512", "neon"] and
             .compatibility == ["trait", "type_substitution", "wire"] and
             .packing_conformance[0].cpu_features == ["avx", "avx2"] and
-            .packing_conformance[1].cpu_features == ["neon"]' target/native-babybear/PROVENANCE.json
+            .packing_conformance[1].cpu_features == ["avx512f"] and
+            .packing_conformance[2].cpu_features == ["neon"]' target/native-babybear/PROVENANCE.json
           export SFG_EXPECT_PACKING_WIDTH=1 SFG_EXPECT_BACKEND=fallback RUSTFLAGS='-C target-feature=+avx,-avx2'
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib \
             -- packing::tests::selected_width_and_montgomery_range --exact
@@ -170,13 +171,13 @@ jobs:
           RUSTFLAGS: -C target-feature=+avx2
         run: |
           set -o pipefail
-          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
             -e 's/^generate_benches = false/generate_benches = true/' \
             examples/koalabear-fallback.toml > target/koalabear-native.toml
           cargo run --locked -- generate --config target/koalabear-native.toml \
             --conformance-dir target/conformance --out target/native-koalabear
-          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-koalabear/PROVENANCE.json
+          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512", "neon"]' target/native-koalabear/PROVENANCE.json
           CARGO_TARGET_DIR="$PWD/target/koalabear-native-build" \
             cargo test --locked --features plonky3 --manifest-path target/native-koalabear/Cargo.toml --lib \
             | tee target/koala-avx2.log
@@ -190,13 +191,13 @@ jobs:
           RUSTFLAGS: -C target-feature=+avx2
         run: |
           set -o pipefail
-          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
             -e 's/^generate_benches = false/generate_benches = true/' \
             examples/mersenne31-fallback.toml > target/mersenne31-native.toml
           cargo run --locked -- generate --config target/mersenne31-native.toml \
             --conformance-dir target/conformance --out target/native-mersenne31
-          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-mersenne31/PROVENANCE.json
+          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512", "neon"]' target/native-mersenne31/PROVENANCE.json
           CARGO_TARGET_DIR="$PWD/target/mersenne31-native-build" \
             cargo test --locked --manifest-path target/native-mersenne31/Cargo.toml --lib \
             | tee target/mersenne31-avx2.log
@@ -394,7 +395,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        field: [babybear, koalabear, mersenne31]
+        field: [babybear, koalabear, mersenne31, goldilocks]
         backend: [avx2, neon, fallback]
         include:
           - backend: avx2
@@ -409,12 +410,26 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+      - name: Select the shipping matrix
+        id: shipping
+        env:
+          FIELD: ${{ matrix.field }}
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          ship=true
+          if [[ "$FIELD" == goldilocks && "$BACKEND" == neon ]]; then
+            ship=$(jq -er '.ship | tostring' docs/acceptance/goldilocks-neon.json)
+          fi
+          echo "enabled=$ship" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
+        if: steps.shipping.outputs.enabled == 'true'
         with:
           name: generated-native-${{ matrix.field }}
           path: target/native-${{ matrix.field }}
-      - run: rustup show active-toolchain || rustup toolchain install
+      - if: steps.shipping.outputs.enabled == 'true'
+        run: rustup show active-toolchain || rustup toolchain install
       - name: Measure median throughput
+        if: steps.shipping.outputs.enabled == 'true'
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
           SFG_BENCH_BACKEND: ${{ matrix.backend }}
@@ -427,14 +442,87 @@ jobs:
             cat target/benchmark/result.md >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && steps.shipping.outputs.enabled == 'true'
         with:
           name: ${{ matrix.field }}-benchmark-${{ matrix.backend }}-${{ github.run_attempt }}
           path: |
+            target/benchmark/benchmark-evidence.json
             target/benchmark/environment.txt
             target/benchmark/criterion.log
             target/benchmark/result.md
             target/benchmark/target/criterion/**/new/*.json
+
+  benchmark-avx512-native:
+    needs: lean
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check native x86-64-v4 availability
+        id: hardware
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p target/native-avx512
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          topology = dict(
+              tuple(part.strip() for part in line.split(':', 1))
+              for line in Path('/proc/cpuinfo').read_text().split('\n\n', 1)[0].splitlines()
+              if ':' in line
+          )
+          cpu = subprocess.check_output(['lscpu', '--json'], text=True)
+          model = next(row['data'] for row in json.loads(cpu)['lscpu'] if row['field'] == 'Model name:')
+          flags = set(topology['flags'].split())
+          required = {'avx512f', 'avx512dq', 'avx512bw', 'avx512cd', 'avx512vl'}
+          native = os.uname().machine == 'x86_64' and required.issubset(flags)
+          Path('target/native-avx512/availability.json').write_text(json.dumps({
+              'attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
+              'cpu': model,
+              'cpu_flags': sorted(flags),
+              'native': native,
+              'platform': os.environ['PLATFORM'],
+              'revision': os.environ['GITHUB_SHA'],
+              'run_id': int(os.environ['GITHUB_RUN_ID']),
+          }, indent=2) + '\n')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
+              out.write(f'avx512_available={str(native).lower()}\n')
+          PY
+      - uses: actions/download-artifact@v8
+        if: steps.hardware.outputs.avx512_available == 'true'
+        with:
+          pattern: generated-native-*
+          path: target/bench-crates
+      - if: steps.hardware.outputs.avx512_available == 'true'
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Measure each field on native AVX-512
+        if: steps.hardware.outputs.avx512_available == 'true'
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v4
+          SFG_BENCH_BACKEND: avx512
+        run: |
+          status=0
+          for field in babybear koalabear mersenne31 goldilocks; do
+            SFG_BENCH_FIELD="$field" scripts/bench-babybear.sh \
+              "target/bench-crates/generated-native-$field" "target/native-avx512/$field" || status=1
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-avx512-${{ matrix.platform }}-${{ github.run_attempt }}
+          path: |
+            target/native-avx512/availability.json
+            target/native-avx512/*/benchmark-evidence.json
+            target/native-avx512/*/result.md
+          if-no-files-found: error
 
   simd-conformance:
     strategy:
@@ -468,9 +556,9 @@ jobs:
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo test --workspace --locked
 
-  phase-two-acceptance:
+  phase-three-acceptance:
     if: always()
-    needs: [rust, lean, simd-conformance, generated-neon, exhaustive-unary, benchmark]
+    needs: [rust, lean, simd-conformance, generated-neon, exhaustive-unary, benchmark, benchmark-avx512-native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -491,3 +579,11 @@ jobs:
           path: evidence/benchmarks
       - name: Record Phase 2 evidence
         run: python3 scripts/report-phase-two.py evidence >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: 'native-avx512-*'
+          path: evidence/benchmarks
+      - name: Require complete Phase 3 benchmarks
+        run: |
+          python3 scripts/report-phase-three.py evidence/benchmarks docs/acceptance/goldilocks-neon.json \
+            >> "$GITHUB_STEP_SUMMARY"
