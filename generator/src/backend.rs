@@ -11,11 +11,12 @@ const INVENTORY: &str = include_str!("../../test/conformance/instructions.tsv");
 const PACKING: &[u8] = include_bytes!("../templates/babybear/packing.rs");
 const HARNESS: &[u8] = include_bytes!("../../test/conformance/interleave.rs");
 pub const PACKED_OPS: &str = include_str!("../templates/babybear/packed_ops.rs");
+const GOLDILOCKS_PACKED_SQUARE: &str = include_str!("../templates/goldilocks/packed_square.rs");
 
 pub fn goldilocks_packed_ops() -> String {
     PACKED_OPS.replace(
         "#[inline]\npub fn square(a: Packed) -> Packed {\n    mul(a, a)\n}",
-        "packed_unary!(square, square_impl);",
+        GOLDILOCKS_PACKED_SQUARE.trim_end(),
     )
 }
 
@@ -110,16 +111,13 @@ impl Backend {
             ],
             Self::Neon => &[("neon.rs", include_str!("../templates/goldilocks/neon.rs"))],
         };
-        writeln!(
-            records,
-            "{}  generated/goldilocks/packed_ops.rs",
-            hex_digest(goldilocks_packed_ops().as_bytes()),
-        )
-        .unwrap();
-        for (path, source) in templates.iter().copied().chain([(
-            "packing.rs",
-            include_str!("../templates/goldilocks/packing.rs"),
-        )]) {
+        for (path, source) in templates.iter().copied().chain([
+            ("packed_square.rs", GOLDILOCKS_PACKED_SQUARE),
+            (
+                "packing.rs",
+                include_str!("../templates/goldilocks/packing.rs"),
+            ),
+        ]) {
             writeln!(
                 records,
                 "{}  generator/templates/goldilocks/{path}",

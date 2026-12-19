@@ -53,7 +53,7 @@ templates_hash() {
         neon)
             inputs+=(generator/templates/goldilocks/neon.rs) ;;
     esac
-    inputs+=(generator/templates/goldilocks/packing.rs)
+    inputs+=(generator/templates/goldilocks/packed_square.rs generator/templates/goldilocks/packing.rs)
     shasum -a 256 "${inputs[@]}" | shasum -a 256 | cut -d ' ' -f 1
 }
 model_sha=$(hash "$model")
