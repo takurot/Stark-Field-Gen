@@ -331,6 +331,20 @@ def avx2SquareCert := avx2Cert .square
 def avx2HalveCert := avx2Cert .halve
 def avx2InterleaveCert := avx2Cert .interleave
 
+private def avx512Cert (kind : PackedRecipeKind) :
+    VerifiedOp p .nonCanonical .avx512 (.goldilocksPacked kind) where
+  params := ⟨Or.inr rfl⟩
+  prog := .goldilocksPacked kind
+  spec := ⟨rfl, rfl, goldilocksAvx512_correct kind⟩
+
+def avx512AddCert := avx512Cert .add
+def avx512SubCert := avx512Cert .sub
+def avx512NegCert := avx512Cert .neg
+def avx512MulCert := avx512Cert .mul
+def avx512SquareCert := avx512Cert .square
+def avx512HalveCert := avx512Cert .halve
+def avx512InterleaveCert := avx512Cert .interleave
+
 end Goldilocks
 
 def phaseZeroCerts : List CertEntry := [cert% BabyBear.mulCert]
@@ -391,6 +405,9 @@ def allCerts : List CertEntry := [
   cert% Goldilocks.fromUncheckedCert,
   cert% Goldilocks.avx2AddCert, cert% Goldilocks.avx2SubCert, cert% Goldilocks.avx2NegCert,
   cert% Goldilocks.avx2MulCert, cert% Goldilocks.avx2SquareCert, cert% Goldilocks.avx2HalveCert,
-  cert% Goldilocks.avx2InterleaveCert]
+  cert% Goldilocks.avx2InterleaveCert,
+  cert% Goldilocks.avx512AddCert, cert% Goldilocks.avx512SubCert, cert% Goldilocks.avx512NegCert,
+  cert% Goldilocks.avx512MulCert, cert% Goldilocks.avx512SquareCert, cert% Goldilocks.avx512HalveCert,
+  cert% Goldilocks.avx512InterleaveCert]
 
 end StarkFieldGen

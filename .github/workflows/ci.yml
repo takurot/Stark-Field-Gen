@@ -243,8 +243,28 @@ jobs:
           CARGO_TARGET_DIR="$PWD/target/goldilocks-native-build" \
             cargo test --locked --manifest-path target/native-goldilocks/Cargo.toml --lib \
             | tee target/goldilocks-avx2.log
-          grep -F 'test packing::avx2::packed_tests::avx2_arithmetic_matches_scalar ... ok' target/goldilocks-avx2.log
-          grep -F 'test packing::avx2::packed_tests::avx2_interleave_matches_the_block_transpose ... ok' target/goldilocks-avx2.log
+          grep -F 'test packing::avx2::packed_tests::arithmetic_matches_scalar ... ok' target/goldilocks-avx2.log
+          grep -F 'test packing::avx2::packed_tests::interleave_matches_the_block_transpose ... ok' target/goldilocks-avx2.log
+      - name: Generated Goldilocks AVX-512
+        run: |
+          set -o pipefail
+          sed 's/architectures = \["fallback"\]/architectures = ["avx512", "fallback"]/' \
+            examples/goldilocks-fallback.toml > target/goldilocks-avx512.toml
+          cargo run --locked -- generate --config target/goldilocks-avx512.toml \
+            --conformance-dir target/conformance --out target/goldilocks-avx512
+          jq -e '
+            .verification_status == "verified" and
+            ([.packing_conformance[] | select(.backend == "avx512") | .cpu_features] == [["avx512f"]]) and
+            ([.ir_manifest.entries[] | select(.backend == "avx512" and .modulus == "0xffffffff00000001")] | length == 7)
+          ' target/goldilocks-avx512/PROVENANCE.json
+          if [[ -n "${SFG_SDE:-}" ]]; then
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SFG_SDE -skx --"
+          fi
+          RUSTFLAGS="-C target-feature=+avx512f" CARGO_TARGET_DIR="$PWD/target/goldilocks-avx512-build" \
+            cargo test --locked --target x86_64-unknown-linux-gnu \
+            --manifest-path target/goldilocks-avx512/Cargo.toml --lib | tee target/goldilocks-avx512.log
+          grep -F 'test packing::avx512::packed_tests::arithmetic_matches_scalar ... ok' target/goldilocks-avx512.log
+          grep -F 'test packing::avx512::packed_tests::interleave_matches_the_block_transpose ... ok' target/goldilocks-avx512.log
       - name: Audit reproducibility and isolation
         run: scripts/check-audit.sh target/debug/stark-field-gen target/babybear-native.toml target/conformance
       - name: Audit KoalaBear and Mersenne31 reproduction

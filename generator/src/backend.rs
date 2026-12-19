@@ -88,6 +88,23 @@ impl Backend {
                 hex_digest(include_bytes!("../templates/babybear/avx512_common.rs"))
             )
             .unwrap();
+            for (path, source) in [
+                (
+                    "avx512.rs",
+                    include_str!("../templates/goldilocks/avx512.rs"),
+                ),
+                (
+                    "packing.rs",
+                    include_str!("../templates/goldilocks/packing.rs"),
+                ),
+            ] {
+                writeln!(
+                    records,
+                    "{}  generator/templates/goldilocks/{path}",
+                    hex_digest(source.as_bytes())
+                )
+                .unwrap();
+            }
         } else if self == Self::Avx2 {
             for (path, source) in [
                 ("avx2.rs", include_str!("../templates/goldilocks/avx2.rs")),

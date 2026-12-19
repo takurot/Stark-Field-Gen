@@ -72,17 +72,19 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
     }
     let architectures = &config.targets.architectures;
     if config.field.modulus == GOLDILOCKS_MODULUS
-        && (architectures
-            .iter()
-            .any(|arch| !matches!(arch, Architecture::Fallback | Architecture::Avx2))
-            || config.integrations.plonky3_compat
+        && (architectures.iter().any(|arch| {
+            !matches!(
+                arch,
+                Architecture::Fallback | Architecture::Avx2 | Architecture::Avx512
+            )
+        }) || config.integrations.plonky3_compat
             || config.integrations.generate_benches
             || config.integrations.serde
             || config.integrations.bytemuck
             || config.integrations.rand)
     {
         return Err(Error::verification(
-            "Goldilocks currently supports fallback and AVX2 with integrations disabled",
+            "Goldilocks supports fallback, AVX2, and AVX-512 with integrations disabled",
         ));
     }
 
@@ -225,6 +227,7 @@ fn read_verified(
         GOLDILOCKS_SCALAR
             .iter()
             .chain(GOLDILOCKS_PACKED)
+            .filter(enabled)
             .copied()
             .collect()
     } else if modulus == MERSENNE31_MODULUS {

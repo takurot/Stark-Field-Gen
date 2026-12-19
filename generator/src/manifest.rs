@@ -437,6 +437,20 @@ pub const GOLDILOCKS_PACKED: &[Requirement] = &[
         .with_modulus(GOLDILOCKS_MODULUS),
     Requirement::non_canonical_packed("avx2", "interleave", PackedRecipeKind::Interleave)
         .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx512", "add", PackedRecipeKind::Add)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx512", "sub", PackedRecipeKind::Sub)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx512", "neg", PackedRecipeKind::Neg)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx512", "mul", PackedRecipeKind::Mul)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx512", "square", PackedRecipeKind::Square)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx512", "halve", PackedRecipeKind::Halve)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx512", "interleave", PackedRecipeKind::Interleave)
+        .with_modulus(GOLDILOCKS_MODULUS),
 ];
 
 pub const KOALABEAR_MODULUS: u64 = 0x7f00_0001;

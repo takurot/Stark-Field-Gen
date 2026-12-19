@@ -801,24 +801,43 @@ pub fn print_goldilocks_packing(
         ("src/packing_backend.rs", selection),
     ];
     if let Some(build) = build {
-        let mut module = String::new();
-        for op in collated.iter().filter(|op| op.required.backend == "avx2") {
-            write_packed_certificate(&mut module, op);
-        }
-        module.push_str(include_str!("../templates/goldilocks/avx2.rs"));
         files.extend([
             ("build.rs", build),
-            ("src/packing_avx2.rs", module),
-            (
-                "src/avx2_intrinsics.rs",
-                include_str!("../templates/goldilocks/avx2_intrinsics.rs").into(),
-            ),
             ("src/packed_ops.rs", backend::PACKED_OPS.into()),
             (
                 "src/packed_tests.rs",
                 include_str!("../templates/goldilocks/packed_tests.rs").into(),
             ),
         ]);
+    }
+    for approved in backends {
+        let backend = approved.backend();
+        let (path, source) = match backend {
+            backend::Backend::Avx2 => {
+                files.push((
+                    "src/avx2_intrinsics.rs",
+                    include_str!("../templates/goldilocks/avx2_intrinsics.rs").into(),
+                ));
+                (
+                    "src/packing_avx2.rs",
+                    include_str!("../templates/goldilocks/avx2.rs"),
+                )
+            }
+            backend::Backend::Avx512 => (
+                "src/packing_avx512.rs",
+                include_str!("../templates/goldilocks/avx512.rs"),
+            ),
+            backend::Backend::Neon => unreachable!("Goldilocks NEON has no packing certificates"),
+        };
+        let mut module = String::new();
+        for op in collated
+            .iter()
+            .filter(|op| op.required.backend == backend.name())
+        {
+            write_packed_certificate(&mut module, op);
+        }
+        module.push_str(source);
+        files.push((path, module));
     }
     files
 }
