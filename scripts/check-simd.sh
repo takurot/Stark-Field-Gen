@@ -52,7 +52,7 @@ inventory_sha=$(hash "$inventory")
 packing_sha=$(hash "$packing")
 templates_sha=$(templates_hash)
 
-lake build "StarkFieldGen.IR.$module" >&2
+lake build "StarkFieldGen.IR.$module" StarkFieldGen.IR.Semantics >&2
 lake env lean --run "$vectors" >"$scratch/vectors.tsv"
 if [[ ! -s "$scratch/vectors.tsv" ]]; then
     printf 'Lean emitted no %s reference cases\n' "$backend" >&2

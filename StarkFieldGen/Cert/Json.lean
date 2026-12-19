@@ -16,7 +16,7 @@ open Lean (Json)
 
 def formatName : String := "simdir"
 
-def formatVersion : Nat := 1
+def formatVersion : Nat := 2
 
 /-- Lowercase hex with a `0x` prefix and no leading zeros. -/
 def hexNat (n : Nat) : String := "0x" ++ String.ofList (Nat.toDigits 16 n)
@@ -31,6 +31,9 @@ def Op.toJson : Op → Json
   | .sub w => .mkObj [("kind", "sub"), ("width", w.bits)]
   | .mul w => .mkObj [("kind", "mul"), ("width", w.bits)]
   | .mulWide => .mkObj [("kind", "mulWide")]
+  | .mulHi64 => .mkObj [("kind", "mulHi64")]
+  | .addCarry64 => .mkObj [("kind", "addCarry64")]
+  | .subBorrow64 => .mkObj [("kind", "subBorrow64")]
   | .and w => .mkObj [("kind", "and"), ("width", w.bits)]
   | .shr w k => .mkObj [("kind", "shr"), ("width", w.bits), ("k", k)]
   | .ltu w => .mkObj [("kind", "ltu"), ("width", w.bits)]
@@ -67,7 +70,7 @@ section Examples
       outputs := [2] } ==
   "{\"body\":[{\"args\":[{\"reg\":0}],\"op\":{\"k\":32,\"kind\":\"shr\",\"width\":64}}," ++
     "{\"args\":[{\"reg\":1}],\"op\":{\"dst\":32,\"kind\":\"trunc\",\"src\":64}}]," ++
-    "\"format\":\"simdir\",\"inputs\":[\"u64\"],\"outputs\":[2],\"version\":1}"
+    "\"format\":\"simdir\",\"inputs\":[\"u64\"],\"outputs\":[2],\"version\":2}"
 
 end Examples
 

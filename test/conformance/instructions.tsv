@@ -17,6 +17,15 @@ avx2	srli_epi64_32_lanes	avx2
 avx2	sub_epi32	avx2
 avx2	unpackhi_epi64	avx2
 avx2	unpacklo_epi64	avx2
+avx2	add_epi64	avx2
+avx2	sub_epi64	avx2
+avx2	xor_epi64	avx2
+avx2	cmpgt_epi64	avx2
+avx2	cmplt_epu64	avx2
+avx2	carry_epu64	avx2
+avx2	borrow_epu64	avx2
+avx2	mul_wide_epu64_lo	avx2
+avx2	mul_wide_epu64_hi	avx2
 neon	vaddq_u32	neon
 neon	vandq_u32	neon
 neon	vbicq_u32	neon

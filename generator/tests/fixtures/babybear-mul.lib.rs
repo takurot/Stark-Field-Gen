@@ -5,7 +5,7 @@
 /// The modulus `p`.
 pub const MODULUS: u32 = 0x78000001;
 
-/// `mul` on monty stored values, printed from `StarkFieldGen.BabyBear.mulCert` (IR SHA-256 `3bc2a6cc93b45b84115f8e5dd7b4b427aa5fa430fe966e910c21660de7f657e0`).
+/// `mul` on monty stored values, printed from `StarkFieldGen.BabyBear.mulCert` (IR SHA-256 `c23fab07fa522e3e23138126f9734ca2c04d7952cf124e581890901d38e609a8`).
 #[inline]
 pub fn mul(r0: u32, r1: u32) -> u32 {
     let r2: u64 = (r0 as u64) * (r1 as u64);

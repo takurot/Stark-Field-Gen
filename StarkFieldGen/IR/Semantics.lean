@@ -18,6 +18,9 @@ def Op.apply : Op → List Nat → Option Nat
   | .sub w, [x, y] => some (x + 2 ^ w.bits - y)
   | .mul _, [x, y] => some (x * y)
   | .mulWide, [x, y] => some (x * y)
+  | .mulHi64, [x, y] => some ((x * y) / 2 ^ 64)
+  | .addCarry64, [x, y] => some (if 2 ^ 64 ≤ x + y then 1 else 0)
+  | .subBorrow64, [x, y] => some (if x < y then 1 else 0)
   | .and _, [x, y] => some (x &&& y)
   | .shr _ k, [x] => some (x >>> k)
   | .ltu _, [x, y] => some (if x < y then 1 else 0)
@@ -69,6 +72,14 @@ example : eval (unary .u64 ⟨.shr .w64 32, [.reg 0]⟩) [0x123456789] = some [1
 example : eval (unary .u32 ⟨.add .w32, [.reg 0, .reg 0]⟩) [0x100000000] = none := by decide
 example : eval (unary .u32 ⟨.add .w32, [.reg 0, .reg 0]⟩) [1, 2] = none := by decide
 example : eval (unary .u32 ⟨.add .w32, [.reg 0]⟩) [1] = none := by decide
+
+example : Instr.eval [0xffffffffffffffff, 0xffffffffffffffff]
+    ⟨.mulHi64, [.reg 0, .reg 1]⟩ = some 0xfffffffffffffffe := by decide
+example : Instr.eval [0xffffffffffffffff, 1]
+    ⟨.addCarry64, [.reg 0, .reg 1]⟩ = some 1 := by decide
+example : Instr.eval [0xffffffffffffffff, 0]
+    ⟨.addCarry64, [.reg 0, .reg 1]⟩ = some 0 := by decide
+example : Instr.eval [0, 1] ⟨.subBorrow64, [.reg 0, .reg 1]⟩ = some 1 := by decide
 
 end Examples
 
