@@ -235,11 +235,11 @@ jobs:
           RUSTFLAGS: -C target-feature=+avx2
         run: |
           set -o pipefail
-          sed 's/architectures = \["fallback"\]/architectures = ["avx2", "fallback"]/' \
+          sed 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
             examples/goldilocks-fallback.toml > target/goldilocks-avx2.toml
           cargo run --locked -- generate --config target/goldilocks-avx2.toml \
             --conformance-dir target/conformance --out target/native-goldilocks
-          jq -e '[.packing_conformance[].backend] == ["avx2"]' target/native-goldilocks/PROVENANCE.json
+          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-goldilocks/PROVENANCE.json
           CARGO_TARGET_DIR="$PWD/target/goldilocks-native-build" \
             cargo test --locked --manifest-path target/native-goldilocks/Cargo.toml --lib \
             | tee target/goldilocks-avx2.log
@@ -343,6 +343,15 @@ jobs:
             target/native-mersenne31/benches/
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: generated-native-goldilocks
+          path: |
+            target/native-goldilocks/build.rs
+            target/native-goldilocks/Cargo.*
+            target/native-goldilocks/src/
+          if-no-files-found: error
+
   generated-neon:
     needs: lean
     runs-on: ubuntu-24.04-arm
@@ -366,6 +375,21 @@ jobs:
           grep -F 'test packing::differential_tests::packed_differential ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/native-neon.log
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-goldilocks
+          path: target/native-goldilocks
+      - name: Generated Goldilocks NEON arithmetic and interleave
+        env:
+          RUSTFLAGS: -C target-feature=+neon
+        run: |
+          set -o pipefail
+          CARGO_TARGET_DIR="$PWD/target/goldilocks-neon-build" \
+            cargo test --locked --manifest-path target/native-goldilocks/Cargo.toml --lib \
+            | tee target/goldilocks-neon.log
+          grep -F 'test packing::neon::packed_tests::arithmetic_matches_scalar ... ok' target/goldilocks-neon.log
+          grep -F 'test packing::neon::packed_tests::interleave_matches_the_block_transpose ... ok' target/goldilocks-neon.log
 
       - uses: actions/download-artifact@v8
         with:

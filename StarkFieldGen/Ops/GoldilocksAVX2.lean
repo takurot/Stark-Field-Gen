@@ -82,7 +82,7 @@ private theorem signedFlippedCompare (a b : BitVec 64) :
 
 private def correction (flag : Bool) : ℕ := if flag then epsilon else 0
 
-private theorem mask_correction (flag : Bool) (n : ℕ) (hn : n < radix) :
+theorem mask_correction (flag : Bool) (n : ℕ) (hn : n < radix) :
     ((if flag then (-1 : BitVec 64) else 0) &&& BitVec.ofNat 64 n).toNat =
       if flag then n else 0 := by
   cases flag

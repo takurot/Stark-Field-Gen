@@ -121,7 +121,10 @@ private def codeJson (backend : Backend) : CertifiedCode → String
       ("backend", backend.name),
       ("kind", kind.name),
       ("modulus", hexNat Goldilocks.p),
-      ("instructions", Lean.toJson (if backend == .avx512 then kind.goldilocksAvx512Instructions else kind.goldilocksAvx2Instructions))]).compress
+      ("instructions", Lean.toJson (match backend with
+        | .avx512 => kind.goldilocksAvx512Instructions
+        | .neon => kind.goldilocksNeonInstructions
+        | _ => kind.goldilocksAvx2Instructions))]).compress
   | .avx2Recipe code => packedJson "avx2" code code.kind.avx2Instructions
   | .avx512Recipe code => packedJson "avx512" code code.kind.avx512Instructions
   | .neonRecipe code => packedJson "neon" code code.kind.neonInstructions

@@ -75,7 +75,10 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
         && (architectures.iter().any(|arch| {
             !matches!(
                 arch,
-                Architecture::Fallback | Architecture::Avx2 | Architecture::Avx512
+                Architecture::Fallback
+                    | Architecture::Avx2
+                    | Architecture::Avx512
+                    | Architecture::Neon
             )
         }) || config.integrations.plonky3_compat
             || config.integrations.generate_benches
@@ -83,9 +86,7 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
             || config.integrations.bytemuck
             || config.integrations.rand)
     {
-        return Err(Error::verification(
-            "Goldilocks supports fallback, AVX2, and AVX-512 with integrations disabled",
-        ));
+        return Err(Error::verification("Goldilocks integrations are disabled"));
     }
 
     if !config

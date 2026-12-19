@@ -5,6 +5,7 @@ import StarkFieldGen.Ops.Mersenne31Packed
 import StarkFieldGen.Ops.AVX512Field31
 import StarkFieldGen.Ops.GoldilocksAVX2
 import StarkFieldGen.Ops.GoldilocksAVX512
+import StarkFieldGen.Ops.GoldilocksNEON
 
 namespace StarkFieldGen
 
@@ -68,6 +69,14 @@ def PackedRecipeKind.goldilocksAvx2Instructions : PackedRecipeKind → List Stri
       "mul_wide_epu64_lo", "slli_epi64_32", "srli_epi64_32", "sub_epi64", "xor_epi64"]
   | .halve => ["add_epi64", "and_si256", "cmpgt_epi64", "srli_epi64_1"]
   | .interleave => ["blend_epi32_f0", "permute2x128_21", "unpackhi_epi64", "unpacklo_epi64"]
+
+def PackedRecipeKind.goldilocksNeonInstructions : PackedRecipeKind → List String
+  | .add => ["vaddq_u64", "vandq_u64", "vcltq_u64", "vdupq_n_u64"]
+  | .sub | .neg => ["vandq_u64", "vcltq_u64", "vdupq_n_u64", "vsubq_u64"]
+  | .mul | .square => ["vaddq_u64", "vandq_u64", "vcltq_u64", "vdupq_n_u64",
+      "vmovn_u64", "vmull_u32", "vshlq_n_u64_32", "vshrq_n_u64_32", "vsubq_u64"]
+  | .halve => ["vaddq_u64", "vandq_u64", "vdupq_n_u64", "vshrq_n_u64_1", "vtstq_u64"]
+  | .interleave => ["vtrn1q_words64", "vtrn2q_words64"]
 
 def PackedRecipeKind.goldilocksAvx512Instructions : PackedRecipeKind → List String
   | .add => ["add_epi64", "cmplt_epu64_mask", "mask_add_epi64"]
@@ -361,6 +370,24 @@ theorem goldilocksAvx2_correct : ∀ kind, goldilocksAvx2Correct kind
   | .square => Goldilocks.AVX2.square_equivalent
   | .halve => Goldilocks.AVX2.halve_equivalent
   | .interleave => Goldilocks.AVX2.interleave_correct
+
+def goldilocksNeonCorrect : PackedRecipeKind → Prop
+  | .add => GoldilocksBinary Goldilocks.NEON.add Goldilocks.add
+  | .sub => GoldilocksBinary Goldilocks.NEON.sub Goldilocks.sub
+  | .neg => GoldilocksUnary Goldilocks.NEON.neg Goldilocks.neg
+  | .mul => GoldilocksBinary Goldilocks.NEON.mul Goldilocks.mul
+  | .square => GoldilocksUnary Goldilocks.NEON.square Goldilocks.square
+  | .halve => GoldilocksUnary Goldilocks.NEON.halve Goldilocks.halve
+  | .interleave => PackedInterleave Goldilocks.NEON.interleave
+
+theorem goldilocksNeon_correct : ∀ kind, goldilocksNeonCorrect kind
+  | .add => Goldilocks.NEON.add_equivalent
+  | .sub => Goldilocks.NEON.sub_equivalent
+  | .neg => Goldilocks.NEON.neg_equivalent
+  | .mul => Goldilocks.NEON.mul_equivalent
+  | .square => Goldilocks.NEON.square_equivalent
+  | .halve => Goldilocks.NEON.halve_equivalent
+  | .interleave => Goldilocks.NEON.interleave_correct
 
 def goldilocksAvx512Correct : PackedRecipeKind → Prop
   | .add => GoldilocksBinary Goldilocks.AVX512.add Goldilocks.add

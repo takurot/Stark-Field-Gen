@@ -827,7 +827,10 @@ pub fn print_goldilocks_packing(
                 "src/packing_avx512.rs",
                 include_str!("../templates/goldilocks/avx512.rs"),
             ),
-            backend::Backend::Neon => unreachable!("Goldilocks NEON has no packing certificates"),
+            backend::Backend::Neon => (
+                "src/packing_neon.rs",
+                include_str!("../templates/goldilocks/neon.rs"),
+            ),
         };
         let mut module = String::new();
         for op in collated

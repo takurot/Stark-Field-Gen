@@ -104,6 +104,9 @@ def Required (p : ℕ) : Rep → Backend → OpKind → CertifiedCode → Prop
     p = Mersenne31.p ∧ code = kind ∧ mersenneAvx512Correct kind
   | .nonCanonical, .neon, .mersennePacked kind, .mersennePacked code =>
     p = Mersenne31.p ∧ code = kind ∧ mersenneNeonCorrect kind
+  | .nonCanonical, .neon, .goldilocksPacked kind, .goldilocksPacked code =>
+    p = Goldilocks.p ∧ code = kind ∧ goldilocksNeonCorrect kind
+
   | .nonCanonical, .avx512, .goldilocksPacked kind, .goldilocksPacked code =>
     p = Goldilocks.p ∧ code = kind ∧ goldilocksAvx512Correct kind
   | _, _, _, _ => False

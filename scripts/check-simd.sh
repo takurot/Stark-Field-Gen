@@ -45,14 +45,15 @@ runner_hash() {
 templates_hash() {
     local -a inputs=("$template" generator/templates/babybear/packed_ops.rs
         "generator/templates/mersenne31/$backend.rs" generator/templates/mersenne31/packing.rs)
-    if [[ "$backend" == avx512 ]]; then
-        inputs+=(generator/templates/babybear/avx512_common.rs
-            generator/templates/goldilocks/avx512.rs generator/templates/goldilocks/packing.rs)
-    fi
-    if [[ "$backend" == avx2 ]]; then
-        inputs+=(generator/templates/goldilocks/avx2.rs
-            generator/templates/goldilocks/avx2_intrinsics.rs generator/templates/goldilocks/packing.rs)
-    fi
+    case "$backend" in
+        avx512)
+            inputs+=(generator/templates/babybear/avx512_common.rs generator/templates/goldilocks/avx512.rs) ;;
+        avx2)
+            inputs+=(generator/templates/goldilocks/avx2.rs generator/templates/goldilocks/avx2_intrinsics.rs) ;;
+        neon)
+            inputs+=(generator/templates/goldilocks/neon.rs) ;;
+    esac
+    inputs+=(generator/templates/goldilocks/packing.rs)
     shasum -a 256 "${inputs[@]}" | shasum -a 256 | cut -d ' ' -f 1
 }
 model_sha=$(hash "$model")
