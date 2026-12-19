@@ -52,6 +52,19 @@ def main():
     revision = os.environ["GITHUB_SHA"]
     run_id = int(os.environ["GITHUB_RUN_ID"])
     assert isinstance(decision["ship"], bool), decision
+    assert decision["backend"] == decision["comparison"] == "neon/2", decision
+    assert decision["minimum_ratio"] == 0.95, decision
+    assert decision["operations"].keys() == OPERATIONS | {"ntt"}, decision
+    for operation in decision["operations"].values():
+        ours = operation["generated_elements_per_second"]
+        theirs = operation["upstream_elements_per_second"]
+        ratio = operation["ratio"]
+        assert all(math.isfinite(value) and value > 0 for value in (ours, theirs, ratio)), operation
+        assert math.isclose(ratio, ours / theirs), operation
+    assert decision["ship"] == all(
+        operation["ratio"] >= decision["minimum_ratio"]
+        for operation in decision["operations"].values()
+    ), decision
     print(f"## Phase 3 benchmark evidence\n\nRevision `{revision}`\n")
     for field in FIELDS:
         backends = ["fallback", "avx2"]
