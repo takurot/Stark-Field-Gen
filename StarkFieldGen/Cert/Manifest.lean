@@ -5,6 +5,7 @@ import StarkFieldGen.Cert.Inputs
 import StarkFieldGen.Field.BabyBearExtensionData
 import StarkFieldGen.Field.KoalaBearExtensionData
 import StarkFieldGen.Field.Mersenne31Extension
+import StarkFieldGen.Field.GoldilocksExtensionData
 
 /-!
 # `lake exe manifest <outdir>`
@@ -118,7 +119,7 @@ private def codeJson (backend : Backend) : CertifiedCode → String
       ("backend", backend.name),
       ("kind", kind.name),
       ("modulus", hexNat Goldilocks.p),
-      ("instructions", Lean.toJson kind.goldilocksAvx2Instructions)]).compress
+      ("instructions", Lean.toJson (if backend == .neon then kind.goldilocksNeonInstructions else kind.goldilocksAvx2Instructions))]).compress
   | .avx2Recipe code => packedJson "avx2" code code.kind.avx2Instructions
   | .neonRecipe code => packedJson "neon" code code.kind.neonInstructions
 
@@ -198,6 +199,9 @@ def goldilocksConstants : Json := Json.mkObj [
     ("twoAdicity", Lean.toJson Goldilocks.twoAdicity),
     ("twoAdicGenerators", Lean.toJson (Goldilocks.twoAdicGenerators.map hexNat))]
 
+def goldilocksExtensions : Json :=
+  .arr #[extensionJson id Goldilocks.degreeTwoData, extensionJson id Goldilocks.degreeFiveData]
+
 def mersenne31Extensions : Json :=
   .arr #[extensionJson id Mersenne31.cubicData]
 
@@ -233,7 +237,8 @@ def main (args : List String) : IO UInt32 := do
     else fields ++ [("babyBearConstants", babyBearConstants), ("babyBearExtensions", babyBearExtensions),
       ("koalaBearConstants", koalaBearConstants), ("koalaBearExtensions", koalaBearExtensions),
       ("mersenne31Constants", mersenne31Constants),
-      ("mersenne31Extensions", mersenne31Extensions), ("goldilocksConstants", goldilocksConstants)])
+      ("mersenne31Extensions", mersenne31Extensions), ("goldilocksConstants", goldilocksConstants),
+      ("goldilocksExtensions", goldilocksExtensions)])
   let outDir : System.FilePath := outDir
   IO.FS.createDirAll (outDir / "ir")
   for (e, bytes) in irFiles do

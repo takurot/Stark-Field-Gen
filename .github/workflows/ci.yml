@@ -121,16 +121,27 @@ jobs:
           ' target/configured-mersenne31/PROVENANCE.json
           cargo test --locked --all-features --manifest-path target/configured-mersenne31/Cargo.toml
 
-      - name: Configured Goldilocks scalar crate
+      - name: Configured Goldilocks scalar crate and Plonky3 adapter
+        env:
+          SFG_EXPECT_PACKING_WIDTH: 1
+          SFG_EXPECT_BACKEND: fallback
         run: |
+          set -o pipefail
           cargo run --locked -- generate --config examples/goldilocks-fallback.toml --out target/configured-goldilocks
           jq -e '
             .verification_status == "verified" and
             .ir_manifest.goldilocksConstants.twoAdicity == 32 and
+            ([.ir_manifest.goldilocksExtensions[].algebraId] ==
+              ["p3-power-basis-v1:X^2-7", "p3-power-basis-v1:X^5-3"]) and
             ([.ir_manifest.entries[] | select(.modulus == "0xffffffff00000001" and .backend == "scalar") | .op] | sort
               == ["add", "as_canonical_u64", "double", "exp_u64", "from_checked", "from_int", "from_unchecked", "halve", "mul", "neg", "square", "sub", "try_inverse"])
           ' target/configured-goldilocks/PROVENANCE.json
-          cargo test --locked --manifest-path target/configured-goldilocks/Cargo.toml
+          CARGO_TARGET_DIR="$PWD/target/goldilocks-fallback-build" \
+            cargo test --locked --all-features --manifest-path target/configured-goldilocks/Cargo.toml \
+            | tee target/goldilocks-fallback.log
+          grep -F 'test packing::plonky3_tests::serde_and_raw_bytes_match_pinned_upstream ... ok' target/goldilocks-fallback.log
+          grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/goldilocks-fallback.log
+          grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/goldilocks-fallback.log
 
       - uses: actions/download-artifact@v8
         with:
@@ -206,19 +217,26 @@ jobs:
           grep -F 'test packing::plonky3_extension_tests::degree_three_matches_upstream ... ok' target/mersenne31-avx2.log
       - name: Generated Goldilocks AVX2
         env:
+          SFG_EXPECT_PACKING_WIDTH: 4
+          SFG_EXPECT_BACKEND: avx2
           RUSTFLAGS: -C target-feature=+avx2
         run: |
           set -o pipefail
-          sed 's/architectures = \["fallback"\]/architectures = ["avx2", "fallback"]/' \
+          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+            -e 's/^plonky3_compat = false/plonky3_compat = true/' \
+            -e 's/^serde = false/serde = true/' \
+            -e 's/^generate_benches = false/generate_benches = true/' \
             examples/goldilocks-fallback.toml > target/goldilocks-avx2.toml
           cargo run --locked -- generate --config target/goldilocks-avx2.toml \
             --conformance-dir target/conformance --out target/native-goldilocks
-          jq -e '[.packing_conformance[].backend] == ["avx2"]' target/native-goldilocks/PROVENANCE.json
+          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-goldilocks/PROVENANCE.json
           CARGO_TARGET_DIR="$PWD/target/goldilocks-native-build" \
-            cargo test --locked --manifest-path target/native-goldilocks/Cargo.toml --lib \
+            cargo test --locked --all-features --manifest-path target/native-goldilocks/Cargo.toml --lib \
             | tee target/goldilocks-avx2.log
-          grep -F 'test packing::avx2::packed_tests::avx2_arithmetic_matches_scalar ... ok' target/goldilocks-avx2.log
-          grep -F 'test packing::avx2::packed_tests::avx2_interleave_matches_the_block_transpose ... ok' target/goldilocks-avx2.log
+          grep -F 'test packing::avx2::packed_tests::arithmetic_matches_scalar ... ok' target/goldilocks-avx2.log
+          grep -F 'test packing::avx2::packed_tests::interleave_matches_the_block_transpose ... ok' target/goldilocks-avx2.log
+          grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/goldilocks-avx2.log
+          grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/goldilocks-avx2.log
       - name: Audit reproducibility and isolation
         run: scripts/check-audit.sh target/debug/stark-field-gen target/babybear-native.toml target/conformance
       - name: Audit KoalaBear and Mersenne31 reproduction
@@ -243,14 +261,16 @@ jobs:
           verified-babybear = { path = "../native-babybear" }
           verified-koalabear = { path = "../native-koalabear" }
           verified-mersenne31 = { path = "../native-mersenne31" }
+          verified-goldilocks = { path = "../native-goldilocks" }
           p3-field = "=0.8.0"
 
           [workspace]
           EOF
           cat > target/p3-consumer/src/lib.rs <<'EOF'
-          use p3_field::{PackedFieldPow2, PrimeField32, TwoAdicField};
+          use p3_field::{PackedFieldPow2, PrimeField32, PrimeField64, TwoAdicField};
           use verified_babybear::packing::BabyBear;
           use verified_koalabear::packing::KoalaBear;
+          use verified_goldilocks::packing::Goldilocks;
           use verified_mersenne31::packing::Mersenne31;
           use p3_field::extension::BinomiallyExtendable;
 
@@ -260,7 +280,11 @@ jobs:
           fn require_cubic<F: PrimeField32 + BinomiallyExtendable<3>>()
           where F::Packing: PackedFieldPow2 {}
 
+          fn require_binomials<F: PrimeField64 + TwoAdicField + BinomiallyExtendable<2> + BinomiallyExtendable<5>>()
+          where F::Packing: PackedFieldPow2 {}
+
           pub fn verify_adapter() {
+              require_binomials::<Goldilocks>();
               require_field::<BabyBear>();
               require_field::<KoalaBear>();
               require_cubic::<Mersenne31>();
@@ -297,6 +321,16 @@ jobs:
             target/native-mersenne31/benches/
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: generated-native-goldilocks
+          path: |
+            target/native-goldilocks/build.rs
+            target/native-goldilocks/Cargo.*
+            target/native-goldilocks/src/
+            target/native-goldilocks/benches/
+          if-no-files-found: error
+
   generated-neon:
     needs: lean
     runs-on: ubuntu-24.04-arm
@@ -320,6 +354,25 @@ jobs:
           grep -F 'test packing::differential_tests::packed_differential ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/native-neon.log
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/native-neon.log
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-goldilocks
+          path: target/native-goldilocks
+      - name: Generated Goldilocks NEON arithmetic and interleave
+        env:
+          SFG_EXPECT_PACKING_WIDTH: 2
+          SFG_EXPECT_BACKEND: neon
+          RUSTFLAGS: -C target-feature=+neon
+        run: |
+          set -o pipefail
+          CARGO_TARGET_DIR="$PWD/target/goldilocks-neon-build" \
+            cargo test --locked --all-features --manifest-path target/native-goldilocks/Cargo.toml --lib \
+            | tee target/goldilocks-neon.log
+          grep -F 'test packing::neon::packed_tests::arithmetic_matches_scalar ... ok' target/goldilocks-neon.log
+          grep -F 'test packing::neon::packed_tests::interleave_matches_the_block_transpose ... ok' target/goldilocks-neon.log
+          grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/goldilocks-neon.log
+          grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/goldilocks-neon.log
 
       - uses: actions/download-artifact@v8
         with:
@@ -354,6 +407,35 @@ jobs:
           grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/mersenne31-neon.log
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/mersenne31-neon.log
           grep -F 'test packing::plonky3_extension_tests::degree_three_matches_upstream ... ok' target/mersenne31-neon.log
+
+  benchmark-goldilocks-neon-decision:
+    needs: lean
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-goldilocks
+          path: target/native-goldilocks
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Measure the candidate on native AArch64
+        env:
+          RUSTFLAGS: -C target-cpu=generic -C target-feature=+neon
+          SFG_BENCH_FIELD: goldilocks
+          SFG_BENCH_BACKEND: neon
+          SFG_BENCH_NEON_DECISION: 1
+        run: scripts/bench-babybear.sh target/native-goldilocks target/neon-decision
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: goldilocks-neon-decision-${{ github.run_attempt }}
+          path: |
+            target/neon-decision/environment.txt
+            target/neon-decision/criterion.log
+            target/neon-decision/result.md
+            target/neon-decision/neon-decision.json
+            target/neon-decision/target/criterion/**/new/*.json
+          if-no-files-found: error
 
   exhaustive-unary:
     needs: lean

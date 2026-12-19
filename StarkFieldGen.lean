@@ -8,6 +8,7 @@ import StarkFieldGen.Field.PowMod
 import StarkFieldGen.Field.BabyBear
 import StarkFieldGen.Field.BabyBearExtensionData
 import StarkFieldGen.Field.KoalaBearExtensionData
+import StarkFieldGen.Field.GoldilocksExtensionData
 import StarkFieldGen.Ops.MontyMul
 import StarkFieldGen.Ops.MontyScalar
 import StarkFieldGen.Ops.MontyConvert
@@ -15,6 +16,7 @@ import StarkFieldGen.Ops.MontyPower
 import StarkFieldGen.Ops.AVX2Monty
 import StarkFieldGen.Ops.AVX2ScalarAgreement
 import StarkFieldGen.Ops.GoldilocksAVX2
+import StarkFieldGen.Ops.GoldilocksNEON
 import StarkFieldGen.Ops.NEONMonty
 import StarkFieldGen.Ops.NEONScalarAgreement
 import StarkFieldGen.Ops.Interleave
