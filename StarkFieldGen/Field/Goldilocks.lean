@@ -189,6 +189,42 @@ theorem double_correct {a : ℕ} (ha : a ∈ V) :
 def reduceProduct (lo hi : ℕ) : ℕ :=
   add (sub lo (hi / limb)) (hi % limb * epsilon)
 
+/-- The high limb bounds rule out a second borrow or carry in product reduction. -/
+theorem reduceProduct_single_corrections {lo hi : ℕ}
+    (hlo : lo < radix) (hhi : hi < radix) :
+    reduceProduct lo hi =
+      let q := hi / limb
+      let t := if q ≤ lo then lo - q else radix + lo - q - epsilon
+      let s := t + (hi % limb * epsilon)
+      if s < radix then s else s - radix + epsilon := by
+  have hquot : hi / limb ≤ epsilon := by
+    simp only [limb, epsilon, radix] at *
+    omega
+  have hrem : hi % limb ≤ epsilon := by
+    have h := Nat.mod_lt hi (by decide : 0 < limb)
+    simp only [epsilon] at *
+    omega
+  have hfold : hi % limb * epsilon ≤ radix - epsilon :=
+    (Nat.mul_le_mul_right epsilon hrem).trans (by decide)
+  have hs : sub lo (hi / limb) =
+      if hi / limb ≤ lo then lo - hi / limb else radix + lo - hi / limb - epsilon := by
+    unfold sub
+    split
+    · rfl
+    · rw [ite_eq_left (by simp only [radix, epsilon, limb] at *; omega)]
+  have ht : sub lo (hi / limb) < radix :=
+    (sub_correct (show lo ∈ V from hlo) (show hi / limb ∈ V from
+      lt_of_le_of_lt (Nat.div_le_self _ _) hhi)).1
+  change add (sub lo (hi / limb)) (hi % limb * epsilon) = _
+  dsimp only
+  rw [← hs]
+  have hrad : epsilon ≤ radix := by decide
+  by_cases h : sub lo (hi / limb) + hi % limb * epsilon < radix
+  · simp only [add, h, ite_true]
+  · have hsingle : sub lo (hi / limb) + hi % limb * epsilon - radix + epsilon < radix := by
+      omega
+    simp only [add, h, hsingle, ite_false, ite_true]
+
 def mul (a b : ℕ) : ℕ :=
   let product := a * b
   reduceProduct (product % radix) (product / radix)

@@ -215,10 +215,7 @@ fn print_goldilocks_scalar(c: &Collated) -> String {
             r#"#[inline]
 pub fn add(a: u64, b: u64) -> u64 {
     let (sum, carry) = a.overflowing_add(b);
-    if !carry {
-        return sum;
-    }
-    let (sum, carry) = sum.overflowing_add(u64::from(u32::MAX));
+    let (sum, carry) = sum.overflowing_add(u64::from(carry) * u64::from(u32::MAX));
     if carry { sum + u64::from(u32::MAX) } else { sum }
 }
 "#
@@ -227,10 +224,7 @@ pub fn add(a: u64, b: u64) -> u64 {
             r#"#[inline]
 pub fn sub(a: u64, b: u64) -> u64 {
     let (diff, borrow) = a.overflowing_sub(b);
-    if !borrow {
-        return diff;
-    }
-    let (diff, borrow) = diff.overflowing_sub(u64::from(u32::MAX));
+    let (diff, borrow) = diff.overflowing_sub(u64::from(borrow) * u64::from(u32::MAX));
     if borrow { diff - u64::from(u32::MAX) } else { diff }
 }
 "#
@@ -240,11 +234,16 @@ pub fn sub(a: u64, b: u64) -> u64 {
         "mul" => {
             r#"#[inline]
 pub fn mul(a: u64, b: u64) -> u64 {
+    const EPSILON: u64 = u32::MAX as u64;
     let product = u128::from(a) * u128::from(b);
     let hi = (product >> 64) as u64;
     let lo = product as u64;
-    let folded = u64::from(hi as u32) * u64::from(u32::MAX);
-    add(sub(lo, hi >> 32), folded)
+    // Goldilocks.reduceProduct_single_corrections proves that neither correction wraps.
+    let (difference, borrow) = lo.overflowing_sub(hi >> 32);
+    let corrected = difference - u64::from(borrow) * EPSILON;
+    let folded = u64::from(hi as u32) * EPSILON;
+    let (sum, carry) = corrected.overflowing_add(folded);
+    sum + u64::from(carry) * EPSILON
 }
 "#
         }
