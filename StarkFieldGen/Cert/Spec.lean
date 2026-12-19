@@ -4,6 +4,7 @@ import StarkFieldGen.Field.Monty
 import StarkFieldGen.Cert.ScalarRecipe
 import StarkFieldGen.Cert.PackedRecipe
 import StarkFieldGen.Cert.NonCanonicalRecipe
+import StarkFieldGen.Cert.GoldilocksScalarRecipe
 
 /-!
 # Required statements for certificates
@@ -36,7 +37,7 @@ side conditions of its representation. For Montgomery these rule out a degenerat
 `0`, for which `V p` is empty and `Required` would hold vacuously. -/
 abbrev RepParams : Rep → ℕ → Type
   | .monty, p => {mu : ℕ // Monty.Params p mu}
-  | .nonCanonical, p => PLift (p = Mersenne31.p)
+  | .nonCanonical, p => PLift (p = Mersenne31.p ∨ p = Goldilocks.p)
 
 inductive Backend where
   | scalar | avx2 | neon
@@ -47,12 +48,14 @@ inductive OpKind where
   | scalarRecipe (kind : ScalarRecipeKind)
   | packedRecipe (kind : PackedRecipeKind)
   | mersenneScalar (kind : Mersenne31.ScalarKind)
+  | goldilocksScalar (kind : Goldilocks.ScalarKind)
   | mersennePacked (kind : PackedRecipeKind)
   deriving DecidableEq, Repr
 
 inductive CertifiedCode where
   | straightLine (program : Program)
   | mersenneScalar (kind : Mersenne31.ScalarKind)
+  | goldilocksScalar (kind : Goldilocks.ScalarKind)
   | mersennePacked (kind : PackedRecipeKind)
   | scalarRecipe (code : ScalarRecipe)
   | avx2Recipe (code : PackedRecipe)
@@ -87,6 +90,8 @@ def Required (p : ℕ) : Rep → Backend → OpKind → CertifiedCode → Prop
   | .monty, .neon, .packedRecipe kind, .neonRecipe code => code.NeonCorrect p kind
   | .nonCanonical, .scalar, .mersenneScalar kind, .mersenneScalar code =>
     p = Mersenne31.p ∧ code = kind ∧ kind.Correct
+  | .nonCanonical, .scalar, .goldilocksScalar kind, .goldilocksScalar code =>
+    p = Goldilocks.p ∧ code = kind ∧ kind.Correct
   | .nonCanonical, .avx2, .mersennePacked kind, .mersennePacked code =>
     p = Mersenne31.p ∧ code = kind ∧ mersenneAvx2Correct kind
   | .nonCanonical, .neon, .mersennePacked kind, .mersennePacked code =>

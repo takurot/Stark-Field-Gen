@@ -121,6 +121,17 @@ jobs:
           ' target/configured-mersenne31/PROVENANCE.json
           cargo test --locked --all-features --manifest-path target/configured-mersenne31/Cargo.toml
 
+      - name: Configured Goldilocks scalar crate
+        run: |
+          cargo run --locked -- generate --config examples/goldilocks-fallback.toml --out target/configured-goldilocks
+          jq -e '
+            .verification_status == "verified" and
+            .ir_manifest.goldilocksConstants.twoAdicity == 32 and
+            ([.ir_manifest.entries[] | select(.modulus == "0xffffffff00000001" and .backend == "scalar") | .op] | sort
+              == ["add", "as_canonical_u64", "double", "exp_u64", "from_checked", "from_int", "from_unchecked", "halve", "mul", "neg", "square", "sub", "try_inverse"])
+          ' target/configured-goldilocks/PROVENANCE.json
+          cargo test --locked --manifest-path target/configured-goldilocks/Cargo.toml
+
       - uses: actions/download-artifact@v8
         with:
           pattern: conformance-*
