@@ -256,7 +256,7 @@ jobs:
             examples/goldilocks-fallback.toml > target/goldilocks-native.toml
           cargo run --locked -- generate --config target/goldilocks-native.toml \
             --conformance-dir target/conformance --out target/native-goldilocks
-          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512", "neon"]' target/native-goldilocks/PROVENANCE.json
+          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512"]' target/native-goldilocks/PROVENANCE.json
           CARGO_TARGET_DIR="$PWD/target/goldilocks-native-build" \
             cargo test --locked --all-features --manifest-path target/native-goldilocks/Cargo.toml --lib \
             | tee target/goldilocks-avx2.log
@@ -406,18 +406,17 @@ jobs:
         with:
           name: generated-native-goldilocks
           path: target/native-goldilocks
-      - name: Generated Goldilocks NEON arithmetic and interleave
+      - name: Generated Goldilocks fallback on AArch64
         env:
-          SFG_EXPECT_PACKING_WIDTH: 2
-          SFG_EXPECT_BACKEND: neon
+          SFG_EXPECT_PACKING_WIDTH: 1
+          SFG_EXPECT_BACKEND: fallback
           RUSTFLAGS: -C target-feature=+neon
         run: |
           set -o pipefail
           CARGO_TARGET_DIR="$PWD/target/goldilocks-neon-build" \
             cargo test --locked --all-features --manifest-path target/native-goldilocks/Cargo.toml --lib \
             | tee target/goldilocks-neon.log
-          grep -F 'test packing::neon::packed_tests::arithmetic_matches_scalar ... ok' target/goldilocks-neon.log
-          grep -F 'test packing::neon::packed_tests::interleave_matches_the_block_transpose ... ok' target/goldilocks-neon.log
+          grep -F 'test packing::plonky3_tests::offset_slice_and_interleave_match_the_pinned_packing ... ok' target/goldilocks-neon.log
           grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/goldilocks-neon.log
           grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/goldilocks-neon.log
 
@@ -454,35 +453,6 @@ jobs:
           grep -F 'test packing::neon::tests::generated_simd_arithmetic_matches_scalar ... ok' target/mersenne31-neon.log
           grep -F 'test packing::neon::tests::generated_interleave_selects_each_block ... ok' target/mersenne31-neon.log
           grep -F 'test packing::plonky3_extension_tests::degree_three_matches_upstream ... ok' target/mersenne31-neon.log
-
-  benchmark-goldilocks-neon-decision:
-    needs: lean
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: generated-native-goldilocks
-          path: target/native-goldilocks
-      - run: rustup show active-toolchain || rustup toolchain install
-      - name: Measure the candidate on native AArch64
-        env:
-          RUSTFLAGS: -C target-cpu=generic -C target-feature=+neon
-          SFG_BENCH_FIELD: goldilocks
-          SFG_BENCH_BACKEND: neon
-          SFG_BENCH_NEON_DECISION: 1
-        run: scripts/bench-babybear.sh target/native-goldilocks target/neon-decision
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: goldilocks-neon-decision-${{ github.run_attempt }}
-          path: |
-            target/neon-decision/environment.txt
-            target/neon-decision/criterion.log
-            target/neon-decision/result.md
-            target/neon-decision/neon-decision.json
-            target/neon-decision/target/criterion/**/new/*.json
-          if-no-files-found: error
 
   exhaustive-unary:
     needs: lean
