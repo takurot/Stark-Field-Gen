@@ -24,6 +24,7 @@ def mulEpu32 (a b : Lanes32) : Lanes64 := fun i =>
 def addEpi64 (a b : Lanes64) : Lanes64 := fun i => a i + b i
 def subEpi64 (a b : Lanes64) : Lanes64 := fun i => a i - b i
 def andEpi64 (a b : Lanes64) : Lanes64 := fun i => a i &&& b i
+def andMask32 (a : Lanes64) : Lanes64 := andEpi64 a (fun _ => 0xffffffff)
 def xorEpi64 (a b : Lanes64) : Lanes64 := fun i => a i ^^^ b i
 def cmpgtEpi64 (a b : Lanes64) : Lanes64 := fun i =>
   if (b i).slt (a i) then -1 else 0
@@ -60,9 +61,8 @@ def mulWideEpu64 (a b : Lanes64) : Lanes64 × Lanes64 :=
   let lh := mulEpu32 (toLanes32 a) (toLanes32 upperB)
   let hl := mulEpu32 (toLanes32 upperA) (toLanes32 b)
   let hh := mulEpu32 (toLanes32 upperA) (toLanes32 upperB)
-  let mask : Lanes64 := fun _ => 0xffffffff
-  let middle := addEpi64 (srliEpi64 32 ll) (addEpi64 (andEpi64 lh mask) (andEpi64 hl mask))
-  (addEpi64 (andEpi64 ll mask) (slliEpi64 32 middle),
+  let middle := addEpi64 (srliEpi64 32 ll) (addEpi64 (andMask32 lh) (andMask32 hl))
+  (addEpi64 (andMask32 ll) (slliEpi64 32 middle),
    addEpi64 hh (addEpi64 (srliEpi64 32 lh)
      (addEpi64 (srliEpi64 32 hl) (srliEpi64 32 middle))))
 

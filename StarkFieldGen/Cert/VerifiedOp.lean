@@ -211,7 +211,7 @@ end KoalaBear
 namespace Mersenne31
 
 private def scalarCert (kind : ScalarKind) : VerifiedOp p .nonCanonical .scalar (.mersenneScalar kind) where
-  params := ⟨rfl⟩
+  params := ⟨Or.inl rfl⟩
   prog := .mersenneScalar kind
   spec := ⟨rfl, rfl, kind.correct⟩
 
@@ -232,7 +232,7 @@ def fromUncheckedCert := scalarCert .fromUnchecked
 
 private def avx2Cert (kind : PackedRecipeKind) :
     VerifiedOp p .nonCanonical .avx2 (.mersennePacked kind) where
-  params := ⟨rfl⟩
+  params := ⟨Or.inl rfl⟩
   prog := .mersennePacked kind
   spec := ⟨rfl, rfl, mersenneAvx2_correct kind⟩
 
@@ -246,7 +246,7 @@ def avx2InterleaveCert := avx2Cert .interleave
 
 private def neonCert (kind : PackedRecipeKind) :
     VerifiedOp p .nonCanonical .neon (.mersennePacked kind) where
-  params := ⟨rfl⟩
+  params := ⟨Or.inl rfl⟩
   prog := .mersennePacked kind
   spec := ⟨rfl, rfl, mersenneNeon_correct kind⟩
 
@@ -259,6 +259,43 @@ def neonHalveCert := neonCert .halve
 def neonInterleaveCert := neonCert .interleave
 
 end Mersenne31
+
+namespace Goldilocks
+
+private def scalarCert (kind : ScalarKind) : VerifiedOp p .nonCanonical .scalar (.goldilocksScalar kind) where
+  params := ⟨Or.inr rfl⟩
+  prog := .goldilocksScalar kind
+  spec := ⟨rfl, rfl, kind.correct⟩
+
+def addCert := scalarCert .add
+def subCert := scalarCert .sub
+def negCert := scalarCert .neg
+def doubleCert := scalarCert .double
+def mulCert := scalarCert .mul
+def squareCert := scalarCert .square
+def halveCert := scalarCert .halve
+def canonical64Cert := scalarCert .asCanonicalU64
+def expCert := scalarCert .expU64
+def inverseCert := scalarCert .tryInverse
+def fromIntCert := scalarCert .fromInt
+def fromCheckedCert := scalarCert .fromChecked
+def fromUncheckedCert := scalarCert .fromUnchecked
+
+private def avx2Cert (kind : PackedRecipeKind) :
+    VerifiedOp p .nonCanonical .avx2 (.goldilocksPacked kind) where
+  params := ⟨Or.inr rfl⟩
+  prog := .goldilocksPacked kind
+  spec := ⟨rfl, rfl, goldilocksAvx2_correct kind⟩
+
+def avx2AddCert := avx2Cert .add
+def avx2SubCert := avx2Cert .sub
+def avx2NegCert := avx2Cert .neg
+def avx2MulCert := avx2Cert .mul
+def avx2SquareCert := avx2Cert .square
+def avx2HalveCert := avx2Cert .halve
+def avx2InterleaveCert := avx2Cert .interleave
+
+end Goldilocks
 
 def phaseZeroCerts : List CertEntry := [cert% BabyBear.mulCert]
 
@@ -298,6 +335,14 @@ def allCerts : List CertEntry := [
   cert% Mersenne31.avx2InterleaveCert, cert% Mersenne31.neonAddCert,
   cert% Mersenne31.neonSubCert, cert% Mersenne31.neonNegCert,
   cert% Mersenne31.neonMulCert, cert% Mersenne31.neonSquareCert,
-  cert% Mersenne31.neonHalveCert, cert% Mersenne31.neonInterleaveCert]
+  cert% Mersenne31.neonHalveCert, cert% Mersenne31.neonInterleaveCert,
+  cert% Goldilocks.addCert, cert% Goldilocks.subCert, cert% Goldilocks.negCert,
+  cert% Goldilocks.doubleCert, cert% Goldilocks.mulCert, cert% Goldilocks.squareCert,
+  cert% Goldilocks.halveCert, cert% Goldilocks.canonical64Cert, cert% Goldilocks.expCert,
+  cert% Goldilocks.inverseCert, cert% Goldilocks.fromIntCert, cert% Goldilocks.fromCheckedCert,
+  cert% Goldilocks.fromUncheckedCert,
+  cert% Goldilocks.avx2AddCert, cert% Goldilocks.avx2SubCert, cert% Goldilocks.avx2NegCert,
+  cert% Goldilocks.avx2MulCert, cert% Goldilocks.avx2SquareCert, cert% Goldilocks.avx2HalveCert,
+  cert% Goldilocks.avx2InterleaveCert]
 
 end StarkFieldGen

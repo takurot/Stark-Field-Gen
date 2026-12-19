@@ -31,12 +31,13 @@ pub struct Manifest {
     pub inputs_format: u32,
     pub inputs_digest: String,
     pub entries: Vec<Entry>,
-    pub baby_bear_constants: Option<MontgomeryConstants>,
+    pub baby_bear_constants: Option<TwoAdicConstants>,
     pub baby_bear_extensions: Option<Vec<BinomialExtension>>,
-    pub koala_bear_constants: Option<MontgomeryConstants>,
+    pub koala_bear_constants: Option<TwoAdicConstants>,
     pub koala_bear_extensions: Option<Vec<BinomialExtension>>,
     pub mersenne31_constants: Option<Mersenne31Constants>,
     pub mersenne31_extensions: Option<Vec<BinomialExtension>>,
+    pub goldilocks_constants: Option<TwoAdicConstants>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,7 +68,7 @@ impl Mersenne31Constants {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MontgomeryConstants {
+pub struct TwoAdicConstants {
     pub zero: Hex,
     pub one: Hex,
     pub two: Hex,
@@ -77,7 +78,7 @@ pub struct MontgomeryConstants {
     pub two_adic_generators: Vec<Hex>,
 }
 
-impl MontgomeryConstants {
+impl TwoAdicConstants {
     pub fn check(&self, modulus: u64) -> Result<(), &'static str> {
         if self.two_adicity != (modulus - 1).trailing_zeros() as usize
             || self.two_adic_generators.len() != self.two_adicity + 1
@@ -89,7 +90,7 @@ impl MontgomeryConstants {
             .chain(&self.two_adic_generators)
             .any(|value| value.0 >= modulus)
         {
-            return Err("field constant falls outside the Montgomery representation");
+            return Err("field constant is not a canonical word");
         }
         Ok(())
     }
@@ -217,6 +218,7 @@ impl PackedRecipeKind {
 #[derive(Clone, Copy, Debug)]
 enum RecipeKind {
     MersenneScalar,
+    GoldilocksScalar,
     Scalar(ScalarRecipeKind),
     Packed(PackedRecipeKind),
 }
@@ -235,7 +237,7 @@ pub struct PackedRecipe {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MersenneScalarRecipe {
+struct NonCanonicalScalarRecipe {
     format: String,
     version: u32,
     kind: String,
@@ -285,6 +287,7 @@ const MANIFEST_OBJECTS: &[&[&str]] = &[
     &["koalaBearExtensions", "*"],
     &["mersenne31Constants"],
     &["mersenne31Extensions", "*"],
+    &["goldilocksConstants"],
 ];
 const IR_OBJECTS: &[&[&str]] = &[
     &[],
@@ -319,7 +322,15 @@ impl Requirement {
         }
     }
 
-    pub fn with_modulus(self, modulus: u64) -> Self {
+    const fn goldilocks_scalar(op: &'static str) -> Self {
+        Self {
+            modulus: GOLDILOCKS_MODULUS,
+            recipe: Some(RecipeKind::GoldilocksScalar),
+            ..Self::mersenne_scalar(op)
+        }
+    }
+
+    pub const fn with_modulus(self, modulus: u64) -> Self {
         Self { modulus, ..self }
     }
 
@@ -344,7 +355,7 @@ impl Requirement {
         }
     }
 
-    const fn mersenne_packed(
+    const fn non_canonical_packed(
         backend: &'static str,
         op: &'static str,
         recipe: PackedRecipeKind,
@@ -393,23 +404,58 @@ pub const MERSENNE31_SCALAR: &[Requirement] = &[
     Requirement::mersenne_scalar("from_unchecked"),
 ];
 
+pub const GOLDILOCKS_MODULUS: u64 = 0xffff_ffff_0000_0001;
+
+pub const GOLDILOCKS_SCALAR: &[Requirement] = &[
+    Requirement::goldilocks_scalar("add"),
+    Requirement::goldilocks_scalar("sub"),
+    Requirement::goldilocks_scalar("neg"),
+    Requirement::goldilocks_scalar("double"),
+    Requirement::goldilocks_scalar("mul"),
+    Requirement::goldilocks_scalar("square"),
+    Requirement::goldilocks_scalar("halve"),
+    Requirement::goldilocks_scalar("as_canonical_u64"),
+    Requirement::goldilocks_scalar("exp_u64"),
+    Requirement::goldilocks_scalar("try_inverse"),
+    Requirement::goldilocks_scalar("from_int"),
+    Requirement::goldilocks_scalar("from_checked"),
+    Requirement::goldilocks_scalar("from_unchecked"),
+];
+
+pub const GOLDILOCKS_PACKED: &[Requirement] = &[
+    Requirement::non_canonical_packed("avx2", "add", PackedRecipeKind::Add)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "sub", PackedRecipeKind::Sub)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "neg", PackedRecipeKind::Neg)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "mul", PackedRecipeKind::Mul)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "square", PackedRecipeKind::Square)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "halve", PackedRecipeKind::Halve)
+        .with_modulus(GOLDILOCKS_MODULUS),
+    Requirement::non_canonical_packed("avx2", "interleave", PackedRecipeKind::Interleave)
+        .with_modulus(GOLDILOCKS_MODULUS),
+];
+
 pub const KOALABEAR_MODULUS: u64 = 0x7f00_0001;
 
 pub const MERSENNE31_PACKED: &[Requirement] = &[
-    Requirement::mersenne_packed("avx2", "add", PackedRecipeKind::Add),
-    Requirement::mersenne_packed("avx2", "sub", PackedRecipeKind::Sub),
-    Requirement::mersenne_packed("avx2", "neg", PackedRecipeKind::Neg),
-    Requirement::mersenne_packed("avx2", "mul", PackedRecipeKind::Mul),
-    Requirement::mersenne_packed("avx2", "square", PackedRecipeKind::Square),
-    Requirement::mersenne_packed("avx2", "halve", PackedRecipeKind::Halve),
-    Requirement::mersenne_packed("avx2", "interleave", PackedRecipeKind::Interleave),
-    Requirement::mersenne_packed("neon", "add", PackedRecipeKind::Add),
-    Requirement::mersenne_packed("neon", "sub", PackedRecipeKind::Sub),
-    Requirement::mersenne_packed("neon", "neg", PackedRecipeKind::Neg),
-    Requirement::mersenne_packed("neon", "mul", PackedRecipeKind::Mul),
-    Requirement::mersenne_packed("neon", "square", PackedRecipeKind::Square),
-    Requirement::mersenne_packed("neon", "halve", PackedRecipeKind::Halve),
-    Requirement::mersenne_packed("neon", "interleave", PackedRecipeKind::Interleave),
+    Requirement::non_canonical_packed("avx2", "add", PackedRecipeKind::Add),
+    Requirement::non_canonical_packed("avx2", "sub", PackedRecipeKind::Sub),
+    Requirement::non_canonical_packed("avx2", "neg", PackedRecipeKind::Neg),
+    Requirement::non_canonical_packed("avx2", "mul", PackedRecipeKind::Mul),
+    Requirement::non_canonical_packed("avx2", "square", PackedRecipeKind::Square),
+    Requirement::non_canonical_packed("avx2", "halve", PackedRecipeKind::Halve),
+    Requirement::non_canonical_packed("avx2", "interleave", PackedRecipeKind::Interleave),
+    Requirement::non_canonical_packed("neon", "add", PackedRecipeKind::Add),
+    Requirement::non_canonical_packed("neon", "sub", PackedRecipeKind::Sub),
+    Requirement::non_canonical_packed("neon", "neg", PackedRecipeKind::Neg),
+    Requirement::non_canonical_packed("neon", "mul", PackedRecipeKind::Mul),
+    Requirement::non_canonical_packed("neon", "square", PackedRecipeKind::Square),
+    Requirement::non_canonical_packed("neon", "halve", PackedRecipeKind::Halve),
+    Requirement::non_canonical_packed("neon", "interleave", PackedRecipeKind::Interleave),
 ];
 
 pub const BABYBEAR_MUL: Requirement = Requirement {
@@ -631,6 +677,7 @@ impl std::error::Error for Refusal {}
 #[derive(Debug)]
 pub enum CollatedCode {
     MersenneScalar,
+    GoldilocksScalar,
     StraightLine { program: Program, regs: Vec<Ty> },
     ScalarRecipe(ScalarRecipeKind),
     PackedRecipe(PackedRecipe),
@@ -975,9 +1022,19 @@ fn collate_ir(
             actual,
         });
     }
-    if let Some(RecipeKind::MersenneScalar) = required.recipe {
-        let program: MersenneScalarRecipe = parse(&path, bytes)?;
-        if program.format != "sfg-mersenne-scalar-recipe" || program.version != 1 {
+    let non_canonical_scalar = match required.recipe {
+        Some(RecipeKind::MersenneScalar) => {
+            Some(("sfg-mersenne-scalar-recipe", CollatedCode::MersenneScalar))
+        }
+        Some(RecipeKind::GoldilocksScalar) => Some((
+            "sfg-goldilocks-scalar-recipe",
+            CollatedCode::GoldilocksScalar,
+        )),
+        _ => None,
+    };
+    if let Some((format, code)) = non_canonical_scalar {
+        let program: NonCanonicalScalarRecipe = parse(&path, bytes)?;
+        if program.format != format || program.version != 1 {
             return Err(Refusal::UnsupportedIr {
                 path,
                 format: program.format,
@@ -987,14 +1044,14 @@ fn collate_ir(
         if program.kind != entry.op || program.modulus != entry.modulus {
             return Err(Refusal::SignatureMismatch {
                 key: required.to_string(),
-                expected: "the certified Mersenne31 scalar recipe".into(),
+                expected: format!("the certified {format} operation and modulus"),
                 found: "a different recipe or modulus".into(),
             });
         }
         return Ok(Collated {
             required,
             entry: entry.clone(),
-            code: CollatedCode::MersenneScalar,
+            code,
         });
     }
     if let Some(RecipeKind::Scalar(expected)) = required.recipe {

@@ -9,8 +9,8 @@ use crate::backend::{self, ApprovedBackend};
 use crate::config::Integrations;
 use crate::ir::{Hex, Op, Operand, Ty};
 use crate::manifest::{
-    BinomialExtension, Collated, CollatedCode, Mersenne31Constants, MontgomeryConstants,
-    ScalarRecipeKind, KOALABEAR_MODULUS, MERSENNE31_MODULUS,
+    BinomialExtension, Collated, CollatedCode, Mersenne31Constants, ScalarRecipeKind,
+    TwoAdicConstants, GOLDILOCKS_MODULUS, KOALABEAR_MODULUS, MERSENNE31_MODULUS,
 };
 
 /// The Rust expression for one instruction, from its printed operands.
@@ -56,6 +56,7 @@ pub fn print_fn(c: &Collated) -> String {
             unreachable!("packed recipes use the architecture printer")
         }
         CollatedCode::MersenneScalar => return print_mersenne_scalar(c),
+        CollatedCode::GoldilocksScalar => return print_goldilocks_scalar(c),
         CollatedCode::ScalarRecipe(kind) => {
             return print_scalar_recipe(*kind, &c.entry.cert, &c.entry.ir_digest)
         }
@@ -203,7 +204,134 @@ pub unsafe fn from_u128_unchecked(value: u128) -> u32 { from_u128(value) }
         _ => None,
     };
     if let Some(kind) = conversions {
-        print_integer_methods(&mut out, kind, true);
+        print_integer_methods(&mut out, kind, "u32", true);
+    }
+    out
+}
+
+fn print_goldilocks_scalar(c: &Collated) -> String {
+    let body = match c.required.op {
+        "add" => {
+            r#"#[inline]
+pub fn add(a: u64, b: u64) -> u64 {
+    let (sum, carry) = a.overflowing_add(b);
+    if !carry {
+        return sum;
+    }
+    let (sum, carry) = sum.overflowing_add(u64::from(u32::MAX));
+    if carry { sum + u64::from(u32::MAX) } else { sum }
+}
+"#
+        }
+        "sub" => {
+            r#"#[inline]
+pub fn sub(a: u64, b: u64) -> u64 {
+    let (diff, borrow) = a.overflowing_sub(b);
+    if !borrow {
+        return diff;
+    }
+    let (diff, borrow) = diff.overflowing_sub(u64::from(u32::MAX));
+    if borrow { diff - u64::from(u32::MAX) } else { diff }
+}
+"#
+        }
+        "neg" => "#[inline]\npub fn neg(a: u64) -> u64 { sub(0, a) }\n",
+        "double" => "#[inline]\npub fn double(a: u64) -> u64 { add(a, a) }\n",
+        "mul" => {
+            r#"#[inline]
+pub fn mul(a: u64, b: u64) -> u64 {
+    let product = u128::from(a) * u128::from(b);
+    let hi = (product >> 64) as u64;
+    let lo = product as u64;
+    let folded = u64::from(hi as u32) * u64::from(u32::MAX);
+    add(sub(lo, hi >> 32), folded)
+}
+"#
+        }
+        "square" => "#[inline]\npub fn square(a: u64) -> u64 { mul(a, a) }\n",
+        "halve" => {
+            r#"#[inline]
+pub fn halve(a: u64) -> u64 {
+    a / 2 + (a % 2) * (MODULUS / 2 + 1)
+}
+"#
+        }
+        "as_canonical_u64" => {
+            r#"#[inline]
+pub fn as_canonical_u64(a: u64) -> u64 {
+    if a < MODULUS { a } else { a - MODULUS }
+}
+"#
+        }
+        "exp_u64" => {
+            r#"pub fn exp_u64(mut a: u64, mut exponent: u64) -> u64 {
+    let mut result = ONE;
+    while exponent != 0 {
+        if exponent & 1 != 0 {
+            result = mul(result, a);
+        }
+        a = square(a);
+        exponent >>= 1;
+    }
+    result
+}
+"#
+        }
+        "try_inverse" => {
+            r#"pub fn try_inverse(a: u64) -> Option<u64> {
+    if as_canonical_u64(a) == 0 { None } else { Some(exp_u64(a, MODULUS - 2)) }
+}
+
+pub fn inverse(a: u64) -> u64 {
+    try_inverse(a).expect("zero has no multiplicative inverse")
+}
+"#
+        }
+        "from_int" => {
+            r#"pub fn from_i128(value: i128) -> u64 {
+    value.rem_euclid(i128::from(MODULUS)) as u64
+}
+
+pub fn from_u128(value: u128) -> u64 {
+    (value % u128::from(MODULUS)) as u64
+}
+"#
+        }
+        "from_checked" => {
+            r#"pub fn from_i128_checked(value: i128) -> Option<u64> {
+    let half = i128::from(MODULUS / 2);
+    (-half..=half).contains(&value).then(|| from_i128(value))
+}
+
+pub fn from_u128_checked(value: u128) -> Option<u64> {
+    (value < u128::from(MODULUS)).then_some(value as u64)
+}
+"#
+        }
+        "from_unchecked" => {
+            r#"/// # Safety
+/// The input must be in the inclusive range from `-MODULUS` to `u64::MAX`.
+pub unsafe fn from_i128_unchecked(value: i128) -> u64 { from_i128(value) }
+
+/// # Safety
+/// The input must fit in a `u64`.
+pub unsafe fn from_u128_unchecked(value: u128) -> u64 { from_u128(value) }
+"#
+        }
+        _ => unreachable!("the Goldilocks scalar operation was checked by collation"),
+    };
+    let mut out = format!(
+        "/// Printed from `{}` (IR SHA-256 `{}`).\n{body}",
+        c.entry.cert, c.entry.ir_digest
+    );
+    let conversions = match c.required.op {
+        "from_int" => Some(ScalarRecipeKind::FromInt),
+        "from_checked" => Some(ScalarRecipeKind::FromChecked),
+        "from_unchecked" => Some(ScalarRecipeKind::FromUnchecked),
+        _ => None,
+    };
+    if let Some(kind) = conversions {
+        print_integer_methods(&mut out, kind, "u64", false);
     }
     out
 }
@@ -271,14 +399,14 @@ fn print_scalar_recipe(kind: ScalarRecipeKind, cert: &str, digest: &str) -> Stri
         ScalarRecipeKind::FromInt
         | ScalarRecipeKind::FromChecked
         | ScalarRecipeKind::FromUnchecked => {
-            print_integer_methods(&mut out, kind, false);
+            print_integer_methods(&mut out, kind, "u32", false);
         }
         _ => {}
     }
     out
 }
 
-fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind, mersenne31: bool) {
+fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind, word: &str, mersenne31: bool) {
     for (ty, wide, small) in [
         ("i8", "i128", true),
         ("i16", "i128", true),
@@ -291,10 +419,11 @@ fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind, mersenne31: b
         ("u64", "u128", false),
         ("usize", "u128", false),
     ] {
+        let small = small || word == "u64" && matches!(ty, "i32" | "u32");
         let reduce = format!("from_{wide}(value as {wide})");
         let method = match kind {
             ScalarRecipeKind::FromInt => format!(
-                "pub fn from_{ty}(value: {ty}) -> u32 {{
+                "pub fn from_{ty}(value: {ty}) -> {word} {{
     {reduce}
 }}"
             ),
@@ -305,7 +434,7 @@ fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind, mersenne31: b
                     format!("from_{wide}_checked(value as {wide})")
                 };
                 format!(
-                    "pub fn from_{ty}_checked(value: {ty}) -> Option<u32> {{
+                    "pub fn from_{ty}_checked(value: {ty}) -> Option<{word}> {{
     {checked}
 }}"
                 )
@@ -326,13 +455,14 @@ fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind, mersenne31: b
 ",
                         "/// {safety}
 ",
-                        "pub unsafe fn from_{ty}_unchecked(value: {ty}) -> u32 {{
+                        "pub unsafe fn from_{ty}_unchecked(value: {ty}) -> {word} {{
     {reduce}
 }}",
                     ),
                     ty = ty,
                     reduce = reduce,
                     safety = safety,
+                    word = word,
                 )
             }
             _ => unreachable!("integer recipe"),
@@ -348,13 +478,18 @@ fn print_integer_methods(out: &mut String, kind: ScalarRecipeKind, mersenne31: b
 
 pub fn print_lib(rev: &str, collated: &[Collated]) -> String {
     let modulus = collated.first().map_or(0, |c| c.required.modulus);
+    let word = if modulus == GOLDILOCKS_MODULUS {
+        "u64"
+    } else {
+        "u32"
+    };
     let mut out = format!(
         "//! Generated by stark-field-gen at revision {rev} from the IR manifest. Do not edit.\n\
          #![no_std]\n\
          #![forbid(unsafe_code)]\n\
          \n\
          /// The modulus `p`.\n\
-         pub const MODULUS: u32 = {modulus:#x};\n"
+         pub const MODULUS: {word} = {modulus:#x};\n"
     );
     for c in collated.iter().filter(|c| c.required.backend == "scalar") {
         out += "\n";
@@ -402,6 +537,11 @@ pub fn print_package(
             "src/tests.rs",
             if mersenne31 {
                 include_str!("../templates/mersenne31/tests.rs").to_owned()
+            } else if collated
+                .first()
+                .is_some_and(|op| op.required.modulus == GOLDILOCKS_MODULUS)
+            {
+                include_str!("../templates/goldilocks/tests.rs").to_owned()
             } else {
                 montgomery_mul_tests(koala_bear)
             },
@@ -532,7 +672,7 @@ pub fn print_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
 ) -> Vec<(&'static str, String)> {
-    let (selection, build) = backend::print_selection(backends);
+    let (selection, build) = backend::print_selection(backends, "BabyBear", 32);
     let mut files = vec![
         (
             "src/packing.rs",
@@ -582,16 +722,13 @@ pub fn print_mersenne_packing(
     collated: &[Collated],
     extensions: &[BinomialExtension],
 ) -> Vec<(&'static str, String)> {
-    let (selection, build) = backend::print_selection(backends);
+    let (selection, build) = backend::print_selection(backends, "Mersenne31", 32);
     let mut files = vec![
         (
             "src/packing.rs",
             include_str!("../templates/mersenne31/packing.rs").into(),
         ),
-        (
-            "src/packing_backend.rs",
-            selection.replace("= BabyBear;", "= Mersenne31;"),
-        ),
+        ("src/packing_backend.rs", selection),
     ];
     let scalar = include_str!("../templates/babybear/plonky3.rs")
         .split_once("\nimpl TwoAdicField")
@@ -651,6 +788,50 @@ pub fn print_mersenne_packing(
     files
 }
 
+pub fn print_goldilocks_packing(
+    backends: &[ApprovedBackend],
+    collated: &[Collated],
+) -> Vec<(&'static str, String)> {
+    let (selection, build) = backend::print_selection(backends, "Goldilocks", 64);
+    let mut files = vec![
+        (
+            "src/packing.rs",
+            include_str!("../templates/goldilocks/packing.rs").into(),
+        ),
+        ("src/packing_backend.rs", selection),
+    ];
+    if let Some(build) = build {
+        let mut module = String::new();
+        for op in collated.iter().filter(|op| op.required.backend == "avx2") {
+            write_packed_certificate(&mut module, op);
+        }
+        module.push_str(include_str!("../templates/goldilocks/avx2.rs"));
+        files.extend([
+            ("build.rs", build),
+            ("src/packing_avx2.rs", module),
+            (
+                "src/avx2_intrinsics.rs",
+                include_str!("../templates/goldilocks/avx2_intrinsics.rs").into(),
+            ),
+            ("src/packed_ops.rs", backend::PACKED_OPS.into()),
+            (
+                "src/packed_tests.rs",
+                include_str!("../templates/goldilocks/packed_tests.rs").into(),
+            ),
+        ]);
+    }
+    files
+}
+
+fn write_packed_certificate(module: &mut String, op: &Collated) {
+    writeln!(
+        module,
+        "// {}: {} (IR SHA-256 {})",
+        op.required.op, op.entry.cert, op.entry.ir_digest
+    )
+    .unwrap();
+}
+
 fn print_native_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
@@ -674,12 +855,7 @@ fn print_native_packing(
             format!("const MU: u32 = {:#x};\n", mu.value.0)
         });
         for c in ops {
-            writeln!(
-                module,
-                "// {}: {} (IR SHA-256 {})",
-                c.required.op, c.entry.cert, c.entry.ir_digest
-            )
-            .unwrap();
+            write_packed_certificate(&mut module, c);
         }
         module += if mersenne31 {
             backend.mersenne_template()
@@ -734,7 +910,11 @@ pub fn print_extensions(extensions: &[BinomialExtension]) -> Vec<(&'static str, 
 
 pub const CONSTANT_TESTS: &str = include_str!("../templates/babybear/constants_tests.rs");
 
-pub fn print_montgomery_constants(constants: &MontgomeryConstants) -> String {
+pub fn print_montgomery_constants(constants: &TwoAdicConstants) -> String {
+    print_two_adic_constants(constants, "u32") + "\n#[cfg(test)]\nmod constants_tests;\n"
+}
+
+pub fn print_two_adic_constants(constants: &TwoAdicConstants, word: &str) -> String {
     let mut out = String::new();
     for (name, stored) in [
         ("ZERO", constants.zero),
@@ -743,17 +923,17 @@ pub fn print_montgomery_constants(constants: &MontgomeryConstants) -> String {
         ("NEG_ONE", constants.neg_one),
         ("GENERATOR", constants.generator),
     ] {
-        out += &format!("pub const {name}: u32 = {:#x};\n", stored.0);
+        out += &format!("pub const {name}: {word} = {:#x};\n", stored.0);
     }
     out += &format!(
         "pub const TWO_ADICITY: usize = {};\n",
         constants.two_adicity
     );
-    out += "pub const TWO_ADIC_GENERATORS: [u32; TWO_ADICITY + 1] = [\n";
+    out += &format!("pub const TWO_ADIC_GENERATORS: [{word}; TWO_ADICITY + 1] = [\n");
     for generator in &constants.two_adic_generators {
         out += &format!("    {:#x},\n", generator.0);
     }
-    out += "];\n\n#[cfg(test)]\nmod constants_tests;\n";
+    out += "];\n";
     out
 }
 
