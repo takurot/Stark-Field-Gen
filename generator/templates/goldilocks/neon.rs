@@ -90,6 +90,3 @@ include!("packed_tests.rs");
 
 #[cfg(feature = "plonky3")]
 include!("plonky3_packed.rs");
-
-#[cfg(feature = "plonky3")]
-include!("plonky3_packed_extensions.rs");
