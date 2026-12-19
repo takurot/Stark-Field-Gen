@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-    printf 'usage: %s <avx2|neon> <record.json>\n' "$0" >&2
+    printf 'usage: %s <avx2|avx512|neon> <record.json>\n' "$0" >&2
     exit 2
 fi
 
@@ -11,6 +11,7 @@ backend=$1
 record=$2
 case "$backend" in
     avx2) module=AVX2; arch=x86_64 ;;
+    avx512) module=AVX512; arch=x86_64 ;;
     neon) module=NEON; arch=aarch64 ;;
     *) printf 'unknown SIMD backend: %s\n' "$backend" >&2; exit 2 ;;
 esac
@@ -42,6 +43,10 @@ runner_hash() {
     shasum -a 256 "$runner" test/conformance/interleave.rs | shasum -a 256 | cut -d ' ' -f 1
 }
 templates_hash() {
+    if [[ "$backend" == avx512 ]]; then
+        shasum -a 256 "$runner" | shasum -a 256 | cut -d ' ' -f 1
+        return
+    fi
     shasum -a 256 "$template" generator/templates/babybear/packed_ops.rs \
         "generator/templates/mersenne31/$backend.rs" generator/templates/mersenne31/packing.rs | shasum -a 256 | cut -d ' ' -f 1
 }
@@ -69,7 +74,22 @@ features=$(awk -F '\t' -v backend="$backend" '$1 == backend {print $3}' "$invent
     | LC_ALL=C sort -u | jq -Rsc 'split("\n") | map(select(length > 0))')
 instructions=$(jq -Rsc 'split("\n") | map(select(length > 0))' <"$scratch/actual")
 rustc "${flags[@]}" "$runner" -o "$scratch/runner"
-cases=$("$scratch/runner" <"$scratch/vectors.tsv")
+command=("$scratch/runner")
+mode=native
+cpu=''
+sde_version=''
+if [[ "$backend" == avx512 ]]; then
+    cpu=$(LC_ALL=C lscpu | awk -F ': *' '/^Model name:/ {print $2}')
+    test -n "$cpu"
+    if ! grep -qw avx512f /proc/cpuinfo || ! grep -qw avx512dq /proc/cpuinfo; then
+        : "${SFG_SDE:?AVX-512F/DQ require a capable native CPU or Intel SDE}"
+        mode=intel-sde-skx
+        sde_version=$("$SFG_SDE" -version 2>&1)
+        test -n "$sde_version"
+        command=("$SFG_SDE" -skx -- "$scratch/runner")
+    fi
+fi
+cases=$("${command[@]}" <"$scratch/vectors.tsv")
 rows=$(wc -l <"$scratch/vectors.tsv")
 if [[ ! "$cases" =~ ^[1-9][0-9]*$ ]] || (( cases != rows )); then
     printf 'Rust did not report checking all %s reference cases\n' "$backend" >&2
@@ -86,6 +106,7 @@ fi
 jq -n \
     --arg backend "$backend" --arg target "$target" \
     --argjson features "$features" --argjson instructions "$instructions" \
+    --arg mode "$mode" --arg cpu "$cpu" --arg sde_version "$sde_version" \
     --arg inventory "$inventory_sha" --arg packing "$packing_sha" --arg templates "$templates_sha" \
     --arg model "$model_sha" --arg intrinsics "$runner_sha" \
     --arg fixture "$(hash "$scratch/vectors.tsv")" --arg vectors_source "$vectors_source_sha" \
@@ -97,5 +118,7 @@ jq -n \
         model_sha256: $model, intrinsics_sha256: $intrinsics, fixture_sha256: $fixture,
         fixture_source_sha256: $vectors_source, cases: $cases, rustc: $rustc,
         rustc_flags: $ARGS.positional, revision: $revision
-    }' -- "${flags[@]}" >"$scratch/record.json"
+    } + (if $backend == "avx512" then
+        {execution: {mode: $mode, cpu: $cpu, sde_version: $sde_version}}
+      else {} end)' -- "${flags[@]}" >"$scratch/record.json"
 mv "$scratch/record.json" "$record"
