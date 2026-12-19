@@ -108,4 +108,35 @@ impl PackedNeon {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct PackedAvx512([Goldilocks; 8]);
+
+impl PackedAvx512 {
+    pub const WIDTH: usize = 8;
+
+    pub fn from_fn(f: impl FnMut(usize) -> Goldilocks) -> Self {
+        Self(core::array::from_fn(f))
+    }
+
+    pub fn as_slice(&self) -> &[Goldilocks] {
+        &self.0
+    }
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
+impl PackedAvx512 {
+    #[inline]
+    pub fn to_register(self) -> core::arch::x86_64::__m512i {
+        // SAFETY: The register and the transparent array contain the same eight 64-bit words.
+        unsafe { core::mem::transmute(self) }
+    }
+
+    #[inline]
+    pub fn from_register(value: core::arch::x86_64::__m512i) -> Self {
+        // SAFETY: All eight 64-bit words are initialized and each bit pattern is valid.
+        unsafe { core::mem::transmute(value) }
+    }
+}
+
 include!("packing_backend.rs");

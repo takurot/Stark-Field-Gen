@@ -18,9 +18,9 @@ mod tests {
             MODULUS - 1,
         ];
         for offset in 0..words.len() {
-            let a = Packed::from_fn(|i| BabyBear::from_montgomery(words[i]).unwrap());
+            let a = Packed::from_fn(|i| BabyBear::from_montgomery(words[(i + i / words.len()) % words.len()]).unwrap());
             let b = Packed::from_fn(|i| {
-                BabyBear::from_montgomery(words[(i + offset) % words.len()]).unwrap()
+                BabyBear::from_montgomery(words[(i + i / words.len() + offset) % words.len()]).unwrap()
             });
             let add = add(a, b);
             let sub = sub(a, b);

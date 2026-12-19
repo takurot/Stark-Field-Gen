@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-    printf 'usage: %s <avx2|neon> <record.json>\n' "$0" >&2
+    printf 'usage: %s <avx2|avx512|neon> <record.json>\n' "$0" >&2
     exit 2
 fi
 
@@ -11,6 +11,7 @@ backend=$1
 record=$2
 case "$backend" in
     avx2) module=AVX2; arch=x86_64 ;;
+    avx512) module=AVX512; arch=x86_64 ;;
     neon) module=NEON; arch=aarch64 ;;
     *) printf 'unknown SIMD backend: %s\n' "$backend" >&2; exit 2 ;;
 esac
@@ -42,16 +43,18 @@ runner_hash() {
     shasum -a 256 "$runner" test/conformance/interleave.rs | shasum -a 256 | cut -d ' ' -f 1
 }
 templates_hash() {
-    local templates=("$template" generator/templates/babybear/packed_ops.rs
+    local -a inputs=("$template" generator/templates/babybear/packed_ops.rs
         "generator/templates/mersenne31/$backend.rs" generator/templates/mersenne31/packing.rs)
-    if [[ "$backend" == avx2 ]]; then
-        templates+=(generator/templates/goldilocks/avx2.rs
-            generator/templates/goldilocks/avx2_intrinsics.rs)
-    else
-        templates+=(generator/templates/goldilocks/neon.rs)
-    fi
-    templates+=(generator/templates/goldilocks/packing.rs)
-    shasum -a 256 "${templates[@]}" | shasum -a 256 | cut -d ' ' -f 1
+    case "$backend" in
+        avx512)
+            inputs+=(generator/templates/babybear/avx512_common.rs generator/templates/goldilocks/avx512.rs) ;;
+        avx2)
+            inputs+=(generator/templates/goldilocks/avx2.rs generator/templates/goldilocks/avx2_intrinsics.rs) ;;
+        neon)
+            inputs+=(generator/templates/goldilocks/neon.rs) ;;
+    esac
+    inputs+=(generator/templates/goldilocks/packing.rs)
+    shasum -a 256 "${inputs[@]}" | shasum -a 256 | cut -d ' ' -f 1
 }
 model_sha=$(hash "$model")
 runner_sha=$(runner_hash)
@@ -77,7 +80,22 @@ features=$(awk -F '\t' -v backend="$backend" '$1 == backend {print $3}' "$invent
     | LC_ALL=C sort -u | jq -Rsc 'split("\n") | map(select(length > 0))')
 instructions=$(jq -Rsc 'split("\n") | map(select(length > 0))' <"$scratch/actual")
 rustc "${flags[@]}" "$runner" -o "$scratch/runner"
-cases=$("$scratch/runner" <"$scratch/vectors.tsv")
+command=("$scratch/runner")
+mode=native
+cpu=''
+sde_version=''
+if [[ "$backend" == avx512 ]]; then
+    cpu=$(LC_ALL=C lscpu | awk -F ': *' '/^Model name:/ {print $2}')
+    test -n "$cpu"
+    if ! grep -qw avx512f /proc/cpuinfo || ! grep -qw avx512dq /proc/cpuinfo; then
+        : "${SFG_SDE:?AVX-512F/DQ require a capable native CPU or Intel SDE}"
+        mode=intel-sde-skx
+        sde_version=$("$SFG_SDE" -version 2>&1)
+        test -n "$sde_version"
+        command=("$SFG_SDE" -skx -- "$scratch/runner")
+    fi
+fi
+cases=$("${command[@]}" <"$scratch/vectors.tsv")
 rows=$(wc -l <"$scratch/vectors.tsv")
 if [[ ! "$cases" =~ ^[1-9][0-9]*$ ]] || (( cases != rows )); then
     printf 'Rust did not report checking all %s reference cases\n' "$backend" >&2
@@ -94,6 +112,7 @@ fi
 jq -n \
     --arg backend "$backend" --arg target "$target" \
     --argjson features "$features" --argjson instructions "$instructions" \
+    --arg mode "$mode" --arg cpu "$cpu" --arg sde_version "$sde_version" \
     --arg inventory "$inventory_sha" --arg packing "$packing_sha" --arg templates "$templates_sha" \
     --arg model "$model_sha" --arg intrinsics "$runner_sha" \
     --arg fixture "$(hash "$scratch/vectors.tsv")" --arg vectors_source "$vectors_source_sha" \
@@ -105,5 +124,7 @@ jq -n \
         model_sha256: $model, intrinsics_sha256: $intrinsics, fixture_sha256: $fixture,
         fixture_source_sha256: $vectors_source, cases: $cases, rustc: $rustc,
         rustc_flags: $ARGS.positional, revision: $revision
-    }' -- "${flags[@]}" >"$scratch/record.json"
+    } + (if $backend == "avx512" then
+        {execution: {mode: $mode, cpu: $cpu, sde_version: $sde_version}}
+      else {} end)' -- "${flags[@]}" >"$scratch/record.json"
 mv "$scratch/record.json" "$record"
