@@ -591,6 +591,7 @@ jobs:
         env:
           RUSTFLAGS: -C target-cpu=x86-64-v4
           SFG_BENCH_BACKEND: avx512
+          SFG_BENCH_BUILD_DIR: ${{ github.workspace }}/target/native-avx512-build
         run: |
           status=0
           for field in babybear koalabear mersenne31 goldilocks; do

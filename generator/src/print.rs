@@ -242,8 +242,33 @@ pub fn mul(a: u64, b: u64) -> u64 {
     let (difference, borrow) = lo.overflowing_sub(hi >> 32);
     let corrected = difference - u64::from(borrow) * EPSILON;
     let folded = u64::from(hi as u32) * EPSILON;
-    let (sum, carry) = corrected.overflowing_add(folded);
-    sum + u64::from(carry) * EPSILON
+    add_product_limbs(corrected, folded)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn add_product_limbs(mut lo: u64, correction: u64) -> u64 {
+    // SAFETY: These instructions only read and write their initialized register operands.
+    // The first add sets CF on overflow. Subtracting a 32-bit register from
+    // itself with that borrow gives exactly 0 or 0xffff_ffff and clears its high bits.
+    unsafe {
+        core::arch::asm!(
+            "add {lo}, {correction}",
+            "sbb {correction:e}, {correction:e}",
+            "add {lo}, {correction}",
+            lo = inout(reg) lo,
+            correction = inout(reg) correction => _,
+            options(pure, nomem, nostack),
+        );
+    }
+    lo
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+fn add_product_limbs(lo: u64, correction: u64) -> u64 {
+    let (sum, carry) = lo.overflowing_add(correction);
+    sum + u64::from(carry) * u64::from(u32::MAX)
 }
 "#
         }
@@ -879,7 +904,7 @@ pub fn print_goldilocks_packing(
     if let Some(build) = build {
         files.extend([
             ("build.rs", build),
-            ("src/packed_ops.rs", backend::PACKED_OPS.into()),
+            ("src/packed_ops.rs", backend::goldilocks_packed_ops()),
             (
                 "src/plonky3_packed.rs",
                 include_str!("../templates/babybear/plonky3_packed.rs")

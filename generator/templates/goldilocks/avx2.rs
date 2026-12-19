@@ -12,13 +12,18 @@ use self::intrinsics::{cmplt_epu64, mul_wide_epu64};
 #[target_feature(enable = "avx2")]
 fn add_impl(a: __m256i, b: __m256i) -> __m256i {
     let epsilon = _mm256_set1_epi64x(i64::from(u32::MAX));
+    let canonical = _mm256_add_epi64(
+        b,
+        _mm256_and_si256(cmplt_epu64(_mm256_set1_epi64x((MODULUS - 1) as i64), b), epsilon),
+    );
+    add_once(a, canonical, epsilon)
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn add_once(a: __m256i, b: __m256i, epsilon: __m256i) -> __m256i {
     let sum = _mm256_add_epi64(a, b);
-    let fix = _mm256_and_si256(cmplt_epu64(sum, a), epsilon);
-    let corrected = _mm256_add_epi64(sum, fix);
-    _mm256_add_epi64(
-        corrected,
-        _mm256_and_si256(cmplt_epu64(corrected, sum), epsilon),
-    )
+    _mm256_add_epi64(sum, _mm256_and_si256(cmplt_epu64(sum, a), epsilon))
 }
 
 #[inline]
@@ -44,10 +49,32 @@ fn neg_impl(a: __m256i) -> __m256i {
 #[target_feature(enable = "avx2")]
 fn mul_impl(a: __m256i, b: __m256i) -> __m256i {
     let (lo, hi) = mul_wide_epu64(a, b);
+    reduce_product(lo, hi)
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn square_impl(a: __m256i) -> __m256i {
+    let upper = _mm256_srli_epi64::<32>(a);
+    let ll = _mm256_mul_epu32(a, a);
+    let cross = _mm256_mul_epu32(a, upper);
+    let hh = _mm256_mul_epu32(upper, upper);
+    let middle = _mm256_add_epi64(cross, _mm256_srli_epi64::<33>(ll));
+    let lo = _mm256_add_epi64(ll, _mm256_slli_epi64::<33>(cross));
+    let hi = _mm256_add_epi64(hh, _mm256_srli_epi64::<31>(middle));
+    reduce_product(lo, hi)
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+fn reduce_product(lo: __m256i, hi: __m256i) -> __m256i {
+    let epsilon = _mm256_set1_epi64x(i64::from(u32::MAX));
     let high_limb = _mm256_srli_epi64::<32>(hi);
-    let low_limb = _mm256_and_si256(hi, _mm256_set1_epi64x(i64::from(u32::MAX)));
-    let folded = _mm256_sub_epi64(_mm256_slli_epi64::<32>(low_limb), low_limb);
-    add_impl(sub_impl(lo, high_limb), folded)
+    let difference = _mm256_sub_epi64(lo, high_limb);
+    let correction = _mm256_and_si256(cmplt_epu64(lo, high_limb), epsilon);
+    let reduced = _mm256_sub_epi64(difference, correction);
+    let folded = _mm256_mul_epu32(hi, epsilon);
+    add_once(reduced, folded, epsilon)
 }
 
 #[inline]

@@ -253,6 +253,44 @@ theorem mul_product_fits {a b : ℕ} (ha : a ∈ V) (hb : b ∈ V) :
   change a * b < radix * radix
   exact Nat.mul_lt_mul_of_lt_of_lt ha hb
 
+/-- The equal cross products in a square share a single 32-bit multiplication. -/
+theorem square_words (a : ℕ) :
+    let lo := a % limb
+    let hi := a / limb
+    let ll := lo * lo
+    let cross := lo * hi
+    let hh := hi * hi
+    (ll + cross * 2 ^ 33) % radix = a * a % radix ∧
+      hh + (cross + ll / 2 ^ 33) / 2 ^ 31 = a * a / radix := by
+  let ll := (a % limb) * (a % limb)
+  let cross := (a % limb) * (a / limb)
+  let hh := (a / limb) * (a / limb)
+  let middle := cross + ll / 2 ^ 33
+  let low := ll % 2 ^ 33 + middle % 2 ^ 31 * 2 ^ 33
+  have hlow : low < radix := by
+    have h₁ := Nat.mod_lt ll (by decide : 0 < 2 ^ 33)
+    have h₂ := Nat.mod_lt middle (by decide : 0 < 2 ^ 31)
+    simp only [low, radix]
+    omega
+  have hsplit : ll + cross * 2 ^ 33 = low + radix * (middle / 2 ^ 31) := by
+    have h₁ := Nat.mod_add_div ll (2 ^ 33)
+    have h₂ := Nat.mod_add_div middle (2 ^ 31)
+    simp only [low, middle, radix] at *
+    omega
+  have hprod : a * a = ll + cross * 2 ^ 33 + hh * radix := by
+    calc
+      a * a = (a % limb + limb * (a / limb)) * (a % limb + limb * (a / limb)) := by
+        rw [Nat.mod_add_div]
+      _ = _ := by simp only [ll, cross, hh, limb, radix]; ring
+  have hfull : a * a = low + radix * (hh + middle / 2 ^ 31) := by
+    rw [hprod, hsplit]
+    ring
+  change (ll + cross * 2 ^ 33) % radix = a * a % radix ∧
+    hh + middle / 2 ^ 31 = a * a / radix
+  rw [hsplit, hfull]
+  simp only [radix] at *
+  omega
+
 theorem mul_correct {a b : ℕ} (ha : a ∈ V) (hb : b ∈ V) :
     mul a b ∈ V ∧ interp (mul a b) = interp a * interp b := by
   unfold mul
