@@ -70,23 +70,10 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
             "no certificates are available for field.modulus",
         ));
     }
-    let architectures = &config.targets.architectures;
-    if config.field.modulus == GOLDILOCKS_MODULUS
-        && (architectures.iter().any(|arch| {
-            !matches!(
-                arch,
-                Architecture::Fallback
-                    | Architecture::Avx2
-                    | Architecture::Avx512
-                    | Architecture::Neon
-            )
-        }) || config.integrations.plonky3_compat
-            || config.integrations.generate_benches
-            || config.integrations.serde
-            || config.integrations.bytemuck
-            || config.integrations.rand)
-    {
-        return Err(Error::verification("Goldilocks integrations are disabled"));
+    if config.field.modulus == GOLDILOCKS_MODULUS && config.integrations.generate_benches {
+        return Err(Error::verification(
+            "Goldilocks benchmark generation is pending",
+        ));
     }
 
     if !config
@@ -253,7 +240,11 @@ fn read_verified(
             Error::verification("verified manifest is missing Goldilocks constants")
         })?;
         constants.check(modulus).map_err(Error::verification)?;
-        (FieldConstants::Goldilocks(constants), Vec::new())
+        let extensions = collated.manifest.goldilocks_extensions.ok_or_else(|| {
+            Error::verification("verified manifest is missing Goldilocks extensions")
+        })?;
+        BinomialExtension::check_all(&extensions, modulus).map_err(Error::verification)?;
+        (FieldConstants::Goldilocks(constants), extensions)
     } else if modulus == MERSENNE31_MODULUS {
         let constants = collated.manifest.mersenne31_constants.ok_or_else(|| {
             Error::verification("verified manifest is missing Mersenne31 constants")

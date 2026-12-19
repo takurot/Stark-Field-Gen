@@ -38,6 +38,7 @@ pub struct Manifest {
     pub mersenne31_constants: Option<Mersenne31Constants>,
     pub mersenne31_extensions: Option<Vec<BinomialExtension>>,
     pub goldilocks_constants: Option<TwoAdicConstants>,
+    pub goldilocks_extensions: Option<Vec<BinomialExtension>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,6 +114,7 @@ impl BinomialExtension {
         let expected: &[(usize, u64, usize)] = match modulus {
             KOALABEAR_MODULUS => &[(4, 3, 26), (8, 3, 27)],
             MERSENNE31_MODULUS => &[(3, 5, 1)],
+            GOLDILOCKS_MODULUS => &[(2, 7, 33), (5, 3, 32)],
             _ => &[(4, 11, 29), (5, 2, 27), (8, 11, 30)],
         };
         let base_adicity = (modulus - 1).trailing_zeros() as usize;
@@ -120,7 +122,7 @@ impl BinomialExtension {
             return Err("verified manifest must contain all requested extensions");
         }
         for (extension, &(degree, w, adicity)) in extensions.iter().zip(expected) {
-            let encoded_w = if modulus == MERSENNE31_MODULUS {
+            let encoded_w = if matches!(modulus, MERSENNE31_MODULUS | GOLDILOCKS_MODULUS) {
                 w
             } else {
                 (w << 32) % modulus
@@ -143,7 +145,7 @@ impl BinomialExtension {
                 .chain(extension.high_two_adic.iter().flatten())
                 .any(|word| word.0 >= modulus)
             {
-                return Err("extension coefficient is outside the Montgomery range");
+                return Err("extension coefficient is outside the canonical storage range");
             }
         }
         Ok(())
@@ -288,6 +290,7 @@ const MANIFEST_OBJECTS: &[&[&str]] = &[
     &["mersenne31Constants"],
     &["mersenne31Extensions", "*"],
     &["goldilocksConstants"],
+    &["goldilocksExtensions", "*"],
 ];
 const IR_OBJECTS: &[&[&str]] = &[
     &[],

@@ -131,3 +131,6 @@ include!("packed_ops.rs");
 
 #[cfg(test)]
 include!("packed_tests.rs");
+
+#[cfg(feature = "plonky3")]
+include!("plonky3_packed.rs");
