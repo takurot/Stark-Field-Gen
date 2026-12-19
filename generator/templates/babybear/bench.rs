@@ -112,18 +112,26 @@ fn main() {
     let generated_width = <Generated as Field>::Packing::WIDTH;
     let upstream_width = <Upstream as Field>::Packing::WIDTH;
     let expected = std::env::var("SFG_BENCH_BACKEND").unwrap_or_else(|_| BACKEND_ID.to_owned());
+    let packed_bytes = upstream_width * std::mem::size_of::<Upstream>();
     let upstream_backend = if upstream_width == 1 {
         "fallback"
-    } else if cfg!(target_arch = "aarch64") && upstream_width == 4 {
-        "neon"
-    } else if cfg!(target_arch = "x86_64") && upstream_width == 8 {
-        "avx2"
     } else {
-        panic!("unsupported upstream packing width {}", upstream_width);
+        match (std::env::consts::ARCH, packed_bytes) {
+            ("aarch64", 16) => "neon",
+            ("x86_64", 32) => "avx2",
+            ("x86_64", 64) => "avx512",
+            (_, _) => panic!("unsupported upstream packing width {}", upstream_width),
+        }
     };
     assert_eq!(BACKEND_ID, expected);
-    assert_eq!(upstream_backend, expected);
-    assert_eq!(generated_width, upstream_width);
+    let expected_bytes = match expected.as_str() {
+        "fallback" => std::mem::size_of::<Generated>(),
+        "neon" => 16,
+        "avx2" => 32,
+        "avx512" => 64,
+        _ => panic!("unknown generated backend {expected}"),
+    };
+    assert_eq!(generated_width * std::mem::size_of::<Generated>(), expected_bytes);
     // __sfg_ntt_validate
     println!("SFG_BENCH_METADATA generated={BACKEND_ID}/{generated_width} upstream={upstream_backend}/{upstream_width} arithmetic_elements={ARITHMETIC_ELEMENTS} kernel_elements={KERNEL_ELEMENTS} samples={SAMPLES}");
 

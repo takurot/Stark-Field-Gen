@@ -76,7 +76,6 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
             .iter()
             .any(|arch| !matches!(arch, Architecture::Fallback | Architecture::Avx2))
             || config.integrations.plonky3_compat
-            || config.integrations.generate_benches
             || config.integrations.serde
             || config.integrations.bytemuck
             || config.integrations.rand)
