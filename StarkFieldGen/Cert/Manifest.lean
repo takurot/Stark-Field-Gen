@@ -42,6 +42,7 @@ def OpKind.name : OpKind → String
   | .scalarRecipe kind => kind.name
   | .packedRecipe kind => kind.name
   | .mersenneScalar kind => kind.name
+  | .goldilocksScalar kind => kind.name
   | .mersennePacked kind => kind.name
 
 /-- The manifest entry's constants, read from the validated parameters. -/
@@ -86,6 +87,12 @@ private def codeJson (backend : Backend) : CertifiedCode → String
       ("version", Lean.toJson (1 : Nat)),
       ("kind", kind.name),
       ("modulus", hexNat Mersenne31.p)]).compress
+  | .goldilocksScalar kind =>
+    (Json.mkObj [
+      ("format", "sfg-goldilocks-scalar-recipe"),
+      ("version", Lean.toJson (1 : Nat)),
+      ("kind", kind.name),
+      ("modulus", hexNat Goldilocks.p)]).compress
   | .scalarRecipe code =>
     (Json.mkObj [
       ("format", "sfg-scalar-recipe"),
@@ -173,6 +180,15 @@ def mersenne31Constants : Json := Json.mkObj [
     ("negOne", hexNat Mersenne31.NEG_ONE),
     ("generator", hexNat Mersenne31.GENERATOR)]
 
+def goldilocksConstants : Json := Json.mkObj [
+    ("zero", hexNat Goldilocks.ZERO),
+    ("one", hexNat Goldilocks.ONE),
+    ("two", hexNat Goldilocks.TWO),
+    ("negOne", hexNat Goldilocks.NEG_ONE),
+    ("generator", hexNat Goldilocks.GENERATOR),
+    ("twoAdicity", Lean.toJson Goldilocks.twoAdicity),
+    ("twoAdicGenerators", Lean.toJson (Goldilocks.twoAdicGenerators.map hexNat))]
+
 def mersenne31Extensions : Json :=
   .arr #[extensionJson id Mersenne31.cubicData]
 
@@ -208,7 +224,7 @@ def main (args : List String) : IO UInt32 := do
     else fields ++ [("babyBearConstants", babyBearConstants), ("babyBearExtensions", babyBearExtensions),
       ("koalaBearConstants", koalaBearConstants), ("koalaBearExtensions", koalaBearExtensions),
       ("mersenne31Constants", mersenne31Constants),
-      ("mersenne31Extensions", mersenne31Extensions)])
+      ("mersenne31Extensions", mersenne31Extensions), ("goldilocksConstants", goldilocksConstants)])
   let outDir : System.FilePath := outDir
   IO.FS.createDirAll (outDir / "ir")
   for (e, bytes) in irFiles do

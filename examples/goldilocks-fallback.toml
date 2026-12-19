@@ -1,0 +1,19 @@
+[package]
+name = "verified-goldilocks"
+version = "0.1.0"
+edition = "2021"
+
+[field]
+name = "Goldilocks"
+modulus = "0xffffffff00000001"
+representation = "non_canonical"
+
+[targets]
+architectures = ["fallback"]
+
+[integrations]
+plonky3_compat = false
+serde = false
+bytemuck = false
+rand = false
+generate_benches = false
