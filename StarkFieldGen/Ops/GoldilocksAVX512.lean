@@ -115,7 +115,13 @@ private theorem half_masked (k : Bool) (a b : Lanes64) (e : ℕ) :
   funext i
   simp only [maskedConstant, half, maskAddEpi64, cmpltEpu64Mask, mask_lane, splat, BitVec.zero_add,
     IR.AVX2.andEpi64, AVX2.compareMask, BitVec.ult_eq_decide, decide_eq_true_eq]
-  split <;> simp
+  by_cases h : (a (join k i)).toNat < (b (join k i)).toNat
+  · simp only [h, ite_true]
+    change BitVec.ofNat 64 e = BitVec.allOnes 64 &&& BitVec.ofNat 64 e
+    exact BitVec.allOnes_and.symm
+  · simp only [h, ite_false]
+    change 0#64 = 0#64 &&& BitVec.ofNat 64 e
+    exact BitVec.zero_and.symm
 
 private theorem masked_add (a c d : Lanes64) (v : ℕ) :
     maskAddEpi64 a (cmpltEpu64Mask c d) a (splat v) =
@@ -181,9 +187,9 @@ theorem square_equivalent (a : Lanes64) (i : Fin 8) :
 theorem halve_equivalent (a : Lanes64) (i : Fin 8) :
     AVX2.Equivalent (halve a i).toNat (Goldilocks.halve (a i).toNat) := by
   have ha := (a i).isLt
-  have hlimit : ((p + 1) / 2) < radix := by decide
-  have hparity : ((a i) &&& 1#64).toNat = (a i).toNat % 2 := by simp
-  have htest : ((a i) &&& 1#64) ≠ 0 ↔ (a i).toNat % 2 ≠ 0 := by
+  have hlimit : ((p + 1) / 2) < 2 ^ 64 := by decide
+  have hparity : ((a i) &&& BitVec.ofNat 64 1).toNat = (a i).toNat % 2 := by simp
+  have htest : ((a i) &&& BitVec.ofNat 64 1) ≠ 0 ↔ (a i).toNat % 2 ≠ 0 := by
     apply not_congr
     rw [← hparity]
     exact ⟨fun h => by simp [h], fun h => BitVec.eq_of_toNat_eq (by simpa using h)⟩
@@ -193,13 +199,14 @@ theorem halve_equivalent (a : Lanes64) (i : Fin 8) :
     simp only [halve, maskAddEpi64, testEpi64Mask, mask_lane, splat, bne_iff_ne, htest,
       srliEpi64, Goldilocks.halve]
     by_cases even : (a i).toNat % 2 = 0
-    · rw [if_neg (not_not_intro even), hhalf]
-      simp [even]
-    · rw [if_pos even, BitVec.toNat_add, hhalf, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt hlimit]
-      simp only [even, ite_false]
-      simp only [p, radix] at *
-      omega
+    · rw [ite_eq_right (not_not_intro even), hhalf, even, Nat.zero_mul, Nat.add_zero]
+    · have bound := Nat.mod_lt (a i).toNat (by decide : 0 < 2)
+      have odd : (a i).toNat % 2 = 1 := by omega
+      rw [ite_eq_left even, BitVec.toNat_add, hhalf, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt hlimit, odd, Nat.one_mul]
+      have valid := (halve_correct ha).1
+      change Goldilocks.halve (a i).toNat < 2 ^ 64 at valid
+      exact Nat.mod_eq_of_lt (by simpa only [Goldilocks.halve, odd, Nat.one_mul] using valid)
   rw [hword]
   have hv := (halve_correct (a i).isLt).1
   exact ⟨hv, hv, rfl⟩
