@@ -120,8 +120,11 @@ fn montgomery_boundary_arithmetic() {
     }
     #[cfg(feature = "plonky3")]
     for offset in 0..words.len() {
-        let rotated =
-            |start| core::array::from_fn::<_, 8, _>(|lane| words[(start + lane) % words.len()]);
+        let rotated = |start| {
+            core::array::from_fn::<_, { super::PACKING_WIDTH }, _>(|lane| {
+                words[(start + lane) % words.len()]
+            })
+        };
         for start in 0..words.len() {
             check_packing(&rotated(start), &rotated(start + offset));
         }
@@ -336,8 +339,8 @@ proptest! {
     #[cfg(feature = "plonky3")]
     #[test]
     fn packed_differential(
-        a in prop::array::uniform8(0..MODULUS),
-        b in prop::array::uniform8(0..MODULUS),
+        a in prop::collection::vec(0..MODULUS, super::PACKING_WIDTH),
+        b in prop::collection::vec(0..MODULUS, super::PACKING_WIDTH),
     ) {
         super::assert_test_backend();
         check_packing(&a, &b);
