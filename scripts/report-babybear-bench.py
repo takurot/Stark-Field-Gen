@@ -79,6 +79,9 @@ if decision:
         "minimum_ratio": 0.95,
         "ship": success,
         "operations": results,
+        "revision": os.environ.get("GITHUB_SHA"),
+        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+        "run_id": os.environ.get("GITHUB_RUN_ID"),
     }, indent=2) + "\n")
     print("\nNEON decision " + ("GO" if success else "NO-GO"))
     sys.exit(0)
