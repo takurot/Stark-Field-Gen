@@ -291,6 +291,58 @@ theorem square_words (a : ℕ) :
   simp only [radix] at *
   omega
 
+/-- Combine four limb products with the carry from each cross term. -/
+theorem product_words (a b : ℕ) :
+    let ll := (a % limb) * (b % limb)
+    let lh := (a % limb) * (b / limb)
+    let hl := (a / limb) * (b % limb)
+    let hh := (a / limb) * (b / limb)
+    let t₀ := hl + ll / limb
+    let t₁ := lh + t₀ % limb
+    ll % limb + t₁ % limb * limb = a * b % radix ∧
+      hh + t₀ / limb + t₁ / limb = a * b / radix := by
+  let ll := (a % limb) * (b % limb)
+  let lh := (a % limb) * (b / limb)
+  let hl := (a / limb) * (b % limb)
+  let hh := (a / limb) * (b / limb)
+  let t₀ := hl + ll / limb
+  let t₁ := lh + t₀ % limb
+  let low := ll % limb + t₁ % limb * limb
+  have hlow : low < radix := by
+    have h₀ := Nat.mod_lt ll (by decide : 0 < limb)
+    have h₁ := Nat.mod_lt t₁ (by decide : 0 < limb)
+    simp only [low, limb, radix] at *
+    omega
+  have hcombine : a * b = low + radix * (hh + t₀ / limb + t₁ / limb) := by
+    have hrad : radix = limb * limb := rfl
+    calc
+      _ = (a % limb + limb * (a / limb)) * (b % limb + limb * (b / limb)) := by
+        simp only [Nat.mod_add_div]
+      _ = ll + (lh + hl) * limb + hh * radix := by
+        dsimp only [ll, lh, hl, hh]
+        rw [hrad]
+        ring
+      _ = ll % limb + limb * (lh + t₀) + hh * radix := by
+        have hll := Nat.mod_add_div ll limb
+        conv_lhs => rw [← hll]
+        dsimp only [t₀]
+        ring
+      _ = ll % limb + limb * (t₁ + limb * (t₀ / limb)) + hh * radix := by
+        have ht := Nat.mod_add_div t₀ limb
+        conv_lhs => rw [← ht]
+        dsimp only [t₁]
+        ring
+      _ = low + radix * (hh + t₀ / limb + t₁ / limb) := by
+        have ht := Nat.mod_add_div t₁ limb
+        conv_lhs => rw [← ht]
+        dsimp only [low]
+        rw [hrad]
+        ring
+  change low = a * b % radix ∧ hh + t₀ / limb + t₁ / limb = a * b / radix
+  rw [hcombine]
+  simp only [radix] at *
+  omega
+
 theorem mul_correct {a b : ℕ} (ha : a ∈ V) (hb : b ∈ V) :
     mul a b ∈ V ∧ interp (mul a b) = interp a * interp b := by
   unfold mul

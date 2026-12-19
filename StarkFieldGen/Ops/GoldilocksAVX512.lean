@@ -62,17 +62,35 @@ def addCanonical (a b : Lanes64) : Lanes64 := addOnce a (canonicalize b)
 def reduceOnce (lo hi : Lanes64) : Lanes64 :=
   addOnce (subOnce lo (srliEpi64 32 hi)) (mul32 hi (splat epsilon))
 
+private def wideProductWords (a b upperA upperB : Lanes32) : Lanes64 × Lanes64 :=
+  let ll := mulEpu32 a b
+  let lh := mulEpu32 a upperB
+  let hl := mulEpu32 upperA b
+  let hh := mulEpu32 upperA upperB
+  let t₀ := addEpi64 hl (srliEpi64 32 ll)
+  let t₁ := addEpi64 lh (andLow t₀)
+  (addEpi64 (andLow ll) (slliEpi64 32 t₁),
+    addEpi64 (addEpi64 hh (srliEpi64 32 t₀)) (srliEpi64 32 t₁))
+
+private def wideProductFast (a b : Lanes64) : Lanes64 × Lanes64 :=
+  let wordsA := toLanes32 a
+  let wordsB := toLanes32 b
+  wideProductWords wordsA wordsB (movehdupPs wordsA) (movehdupPs wordsB)
+
 def mulOnce (a b : Lanes64) : Lanes64 :=
-  let (lo, hi) := wideProduct a b
+  let (lo, hi) := wideProductFast a b
   reduceOnce lo hi
 
-private def squareWide (a : Lanes64) : Lanes64 × Lanes64 :=
-  let upper := srliEpi64 32 a
-  let ll := mul32 a a
-  let cross := mul32 a upper
-  let hh := mul32 upper upper
+private def squareWords (a upper : Lanes32) : Lanes64 × Lanes64 :=
+  let ll := mulEpu32 a a
+  let cross := mulEpu32 a upper
+  let hh := mulEpu32 upper upper
   let middle := addEpi64 cross (srliEpi64 33 ll)
   (addEpi64 ll (slliEpi64 33 cross), addEpi64 hh (srliEpi64 31 middle))
+
+private def squareWide (a : Lanes64) : Lanes64 × Lanes64 :=
+  let words := toLanes32 a
+  squareWords words (movehdupPs words)
 
 def squareOnce (a : Lanes64) : Lanes64 :=
   let (lo, hi) := squareWide a
@@ -214,19 +232,58 @@ private theorem half_reduceOnce (k : Bool) (lo hi : Lanes64) :
   simp only [reduceOnce, half_addOnce, half_subOnce, half_right, half_mul32]
   rfl
 
+private theorem upperWord (a : Lanes64) (i : Fin 8) :
+    movehdupPs (toLanes32 a) (even i) = toLanes32 (srliEpi64 32 a) (even i) := by
+  have heven : (⟨(even i).val / 2, by omega⟩ : Fin 8) = i :=
+    Fin.ext (by simp [even])
+  have hodd : (⟨(odd i).val / 2, by omega⟩ : Fin 8) = i :=
+    Fin.ext (by simp only [odd]; omega)
+  have hoddBit : (odd i).val % 2 = 1 := by simp only [odd]; omega
+  have hevenBit : (even i).val % 2 = 0 := by simp [even]
+  apply BitVec.eq_of_toNat_eq
+  simp only [movehdupPs, heven, toLanes32, hodd, hoddBit, hevenBit, Nat.mul_one, Nat.mul_zero,
+    srliEpi64, BitVec.extractLsb'_toNat, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  omega
+
+private theorem mulWords_congr {a b a' b' : Lanes32}
+    (ha : ∀ i, a (even i) = a' (even i)) (hb : ∀ i, b (even i) = b' (even i)) :
+    mulEpu32 a b = mulEpu32 a' b' := by
+  funext i
+  simp only [mulEpu32, ha i, hb i]
+
+private theorem mul32_words (a b : Lanes64) :
+    mulEpu32 (toLanes32 a) (toLanes32 b) = mul32 a b := rfl
+
+private theorem half_wideFast (k : Bool) (a b : Lanes64) :
+    (half k (wideProductFast a b).1, half k (wideProductFast a b).2) =
+      AVX2.wideProductFast (half k a) (half k b) := by
+  simp only [wideProductFast, wideProductWords]
+  rw [mulWords_congr (fun _ => rfl) (upperWord b),
+    mulWords_congr (upperWord a) (fun _ => rfl), mulWords_congr (upperWord a) (upperWord b)]
+  change (half k (wideProductWords (toLanes32 a) (toLanes32 b)
+      (toLanes32 (srliEpi64 32 a)) (toLanes32 (srliEpi64 32 b))).1,
+    half k (wideProductWords (toLanes32 a) (toLanes32 b)
+      (toLanes32 (srliEpi64 32 a)) (toLanes32 (srliEpi64 32 b))).2) = _
+  simp only [wideProductWords, mul32_words, half_addWord, half_left, half_right, half_andLow, half_mul32]
+  rfl
+
 theorem mulOnce_equivalent (a b : Lanes64) (i : Fin 8) :
     AVX2.Equivalent (mulOnce a b i).toNat (Goldilocks.mul (a i).toNat (b i).toNat) := by
   obtain ⟨k, j, rfl⟩ := everyLane i
   change AVX2.Equivalent (half k (mulOnce a b) j).toNat _
-  have lo := congrArg Prod.fst (half_wide k a b)
-  have hi := congrArg Prod.snd (half_wide k a b)
+  have lo := congrArg Prod.fst (half_wideFast k a b)
+  have hi := congrArg Prod.snd (half_wideFast k a b)
   simp only [mulOnce, half_reduceOnce] at *
   rw [lo, hi]
   exact AVX2.mulOnce_equivalent (half k a) (half k b) j
 
 private theorem half_squareWide (k : Bool) (a : Lanes64) :
     (half k (squareWide a).1, half k (squareWide a).2) = AVX2.squareWide (half k a) := by
-  simp only [squareWide, half_addWord, half_left, half_right, half_mul32]
+  simp only [squareWide, squareWords]
+  rw [mulWords_congr (fun _ => rfl) (upperWord a), mulWords_congr (upperWord a) (upperWord a)]
+  change (half k (squareWords (toLanes32 a) (toLanes32 (srliEpi64 32 a))).1,
+    half k (squareWords (toLanes32 a) (toLanes32 (srliEpi64 32 a))).2) = _
+  simp only [squareWords, mul32_words, half_addWord, half_left, half_right, half_mul32]
   rfl
 
 theorem squareOnce_equivalent (a : Lanes64) (i : Fin 8) :

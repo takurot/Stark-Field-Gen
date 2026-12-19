@@ -17,17 +17,12 @@ pub(super) fn mul_wide_epu64(a: __m256i, b: __m256i) -> (__m256i, __m256i) {
     let hl = _mm256_mul_epu32(upper_a, b);
     let hh = _mm256_mul_epu32(upper_a, upper_b);
     let mask = _mm256_set1_epi64x(0xffff_ffff);
-    let middle = _mm256_add_epi64(
-        _mm256_srli_epi64::<32>(ll),
-        _mm256_add_epi64(_mm256_and_si256(lh, mask), _mm256_and_si256(hl, mask)),
-    );
-    let low = _mm256_add_epi64(_mm256_and_si256(ll, mask), _mm256_slli_epi64::<32>(middle));
+    let lower_cross = _mm256_add_epi64(hl, _mm256_srli_epi64::<32>(ll));
+    let upper_cross = _mm256_add_epi64(lh, _mm256_and_si256(lower_cross, mask));
+    let low = _mm256_add_epi64(_mm256_and_si256(ll, mask), _mm256_slli_epi64::<32>(upper_cross));
     let high = _mm256_add_epi64(
-        hh,
-        _mm256_add_epi64(
-            _mm256_srli_epi64::<32>(lh),
-            _mm256_add_epi64(_mm256_srli_epi64::<32>(hl), _mm256_srli_epi64::<32>(middle)),
-        ),
+        _mm256_add_epi64(hh, _mm256_srli_epi64::<32>(lower_cross)),
+        _mm256_srli_epi64::<32>(upper_cross),
     );
     (low, high)
 }

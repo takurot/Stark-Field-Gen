@@ -11,19 +11,17 @@ use self::intrinsics::{cmplt_epu64, mul_wide_epu64};
 #[inline]
 #[target_feature(enable = "avx2")]
 fn add_impl(a: __m256i, b: __m256i) -> __m256i {
+    let sign = _mm256_set1_epi64x(i64::MIN);
+    let threshold = _mm256_set1_epi64x(((MODULUS - 1) ^ (1 << 63)) as i64);
     let epsilon = _mm256_set1_epi64x(i64::from(u32::MAX));
+    let shifted = _mm256_xor_si256(b, sign);
     let canonical = _mm256_add_epi64(
-        b,
-        _mm256_and_si256(cmplt_epu64(_mm256_set1_epi64x((MODULUS - 1) as i64), b), epsilon),
+        shifted,
+        _mm256_and_si256(_mm256_cmpgt_epi64(shifted, threshold), epsilon),
     );
-    add_once(a, canonical, epsilon)
-}
-
-#[inline]
-#[target_feature(enable = "avx2")]
-fn add_once(a: __m256i, b: __m256i, epsilon: __m256i) -> __m256i {
-    let sum = _mm256_add_epi64(a, b);
-    _mm256_add_epi64(sum, _mm256_and_si256(cmplt_epu64(sum, a), epsilon))
+    let sum = _mm256_add_epi64(a, canonical);
+    let correction = _mm256_srli_epi64::<32>(_mm256_cmpgt_epi64(canonical, sum));
+    _mm256_xor_si256(_mm256_add_epi64(sum, correction), sign)
 }
 
 #[inline]
@@ -68,13 +66,17 @@ fn square_impl(a: __m256i) -> __m256i {
 #[inline]
 #[target_feature(enable = "avx2")]
 fn reduce_product(lo: __m256i, hi: __m256i) -> __m256i {
+    let sign = _mm256_set1_epi64x(i64::MIN);
     let epsilon = _mm256_set1_epi64x(i64::from(u32::MAX));
+    let shifted = _mm256_xor_si256(lo, sign);
     let high_limb = _mm256_srli_epi64::<32>(hi);
-    let difference = _mm256_sub_epi64(lo, high_limb);
-    let correction = _mm256_and_si256(cmplt_epu64(lo, high_limb), epsilon);
+    let difference = _mm256_sub_epi64(shifted, high_limb);
+    let correction = _mm256_srli_epi64::<32>(_mm256_cmpgt_epi64(difference, shifted));
     let reduced = _mm256_sub_epi64(difference, correction);
     let folded = _mm256_mul_epu32(hi, epsilon);
-    add_once(reduced, folded, epsilon)
+    let total = _mm256_add_epi64(reduced, folded);
+    let correction = _mm256_srli_epi64::<32>(_mm256_cmpgt_epi64(reduced, total));
+    _mm256_xor_si256(_mm256_add_epi64(total, correction), sign)
 }
 
 #[inline]

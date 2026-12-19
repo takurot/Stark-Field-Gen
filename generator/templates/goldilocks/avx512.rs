@@ -49,29 +49,21 @@ fn neg_impl(a: __m512i) -> __m512i {
 #[target_feature(enable = "avx512f")]
 fn wide_product(a: __m512i, b: __m512i) -> (__m512i, __m512i) {
     let low_mask = _mm512_set1_epi64(i64::from(u32::MAX));
-    let ah = _mm512_srli_epi64::<32>(a);
-    let bh = _mm512_srli_epi64::<32>(b);
+    let ah = _mm512_castps_si512(_mm512_movehdup_ps(_mm512_castsi512_ps(a)));
+    let bh = _mm512_castps_si512(_mm512_movehdup_ps(_mm512_castsi512_ps(b)));
     let ll = _mm512_mul_epu32(a, b);
     let lh = _mm512_mul_epu32(a, bh);
     let hl = _mm512_mul_epu32(ah, b);
     let hh = _mm512_mul_epu32(ah, bh);
-    let middle = _mm512_add_epi64(
-        _mm512_srli_epi64::<32>(ll),
-        _mm512_add_epi64(
-            _mm512_and_epi64(lh, low_mask),
-            _mm512_and_epi64(hl, low_mask),
-        ),
-    );
+    let lower_cross = _mm512_add_epi64(hl, _mm512_srli_epi64::<32>(ll));
+    let upper_cross = _mm512_add_epi64(lh, _mm512_and_epi64(lower_cross, low_mask));
     let low = _mm512_add_epi64(
         _mm512_and_epi64(ll, low_mask),
-        _mm512_slli_epi64::<32>(middle),
+        _mm512_slli_epi64::<32>(upper_cross),
     );
     let high = _mm512_add_epi64(
-        hh,
-        _mm512_add_epi64(
-            _mm512_srli_epi64::<32>(lh),
-            _mm512_add_epi64(_mm512_srli_epi64::<32>(hl), _mm512_srli_epi64::<32>(middle)),
-        ),
+        _mm512_add_epi64(hh, _mm512_srli_epi64::<32>(lower_cross)),
+        _mm512_srli_epi64::<32>(upper_cross),
     );
     (low, high)
 }
@@ -86,7 +78,7 @@ fn mul_impl(a: __m512i, b: __m512i) -> __m512i {
 #[inline]
 #[target_feature(enable = "avx512f")]
 fn square_impl(a: __m512i) -> __m512i {
-    let upper = _mm512_srli_epi64::<32>(a);
+    let upper = _mm512_castps_si512(_mm512_movehdup_ps(_mm512_castsi512_ps(a)));
     let ll = _mm512_mul_epu32(a, a);
     let cross = _mm512_mul_epu32(a, upper);
     let hh = _mm512_mul_epu32(upper, upper);

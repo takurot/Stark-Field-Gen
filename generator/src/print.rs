@@ -239,25 +239,27 @@ pub fn mul(a: u64, b: u64) -> u64 {
     let hi = (product >> 64) as u64;
     let lo = product as u64;
     // Goldilocks.reduceProduct_single_corrections proves that neither correction wraps.
-    let (difference, borrow) = lo.overflowing_sub(hi >> 32);
-    let corrected = difference - u64::from(borrow) * EPSILON;
     let folded = u64::from(hi as u32) * EPSILON;
-    add_product_limbs(corrected, folded)
+    reduce_product_limbs(lo, hi >> 32, folded)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-fn add_product_limbs(mut lo: u64, correction: u64) -> u64 {
+fn reduce_product_limbs(mut lo: u64, high: u64, folded: u64) -> u64 {
     // SAFETY: These instructions only read and write their initialized register operands.
-    // The first add sets CF on overflow. Subtracting a 32-bit register from
-    // itself with that borrow gives exactly 0 or 0xffff_ffff and clears its high bits.
+    // The initial subtract and add set CF on borrow and carry, respectively.
+    // Each sbb produces the corresponding 32-bit correction, with zeroes in the high bits.
     unsafe {
         core::arch::asm!(
-            "add {lo}, {correction}",
-            "sbb {correction:e}, {correction:e}",
-            "add {lo}, {correction}",
+            "sub {lo}, {high}",
+            "sbb {high:e}, {high:e}",
+            "sub {lo}, {high}",
+            "add {lo}, {folded}",
+            "sbb {folded:e}, {folded:e}",
+            "add {lo}, {folded}",
             lo = inout(reg) lo,
-            correction = inout(reg) correction => _,
+            high = inout(reg) high => _,
+            folded = inout(reg) folded => _,
             options(pure, nomem, nostack),
         );
     }
@@ -266,8 +268,10 @@ fn add_product_limbs(mut lo: u64, correction: u64) -> u64 {
 
 #[cfg(not(target_arch = "x86_64"))]
 #[inline(always)]
-fn add_product_limbs(lo: u64, correction: u64) -> u64 {
-    let (sum, carry) = lo.overflowing_add(correction);
+fn reduce_product_limbs(lo: u64, high: u64, folded: u64) -> u64 {
+    let (difference, borrow) = lo.overflowing_sub(high);
+    let corrected = difference - u64::from(borrow) * u64::from(u32::MAX);
+    let (sum, carry) = corrected.overflowing_add(folded);
     sum + u64::from(carry) * u64::from(u32::MAX)
 }
 "#

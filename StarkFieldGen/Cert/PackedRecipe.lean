@@ -62,7 +62,8 @@ def PackedRecipeKind.mersenneAvx512Instructions : PackedRecipeKind → List Stri
   | kind => kind.avx512Instructions
 
 def PackedRecipeKind.goldilocksAvx2Instructions : PackedRecipeKind → List String
-  | .add | .sub | .neg =>
+  | .add => ["add_epi64", "and_si256", "cmpgt_epi64", "srli_epi64_32", "xor_epi64"]
+  | .sub | .neg =>
     ["add_epi64", "and_si256", "cmpgt_epi64", "sub_epi64", "xor_epi64"]
   | .mul =>
     ["add_epi64", "and_si256", "cmpgt_epi64", "mul_epu32", "mul_wide_epu64_hi",
@@ -85,9 +86,9 @@ def PackedRecipeKind.goldilocksAvx512Instructions : PackedRecipeKind → List St
   | .add => ["add_epi64", "cmplt_epu64_mask", "mask_add_epi64"]
   | .sub | .neg => ["cmplt_epu64_mask", "mask_add_epi64", "mask_sub_epi64", "sub_epi64"]
   | .mul => ["add_epi64", "and_epi64", "cmplt_epu64_mask", "mask_add_epi64",
-      "mask_sub_epi64", "mul_epu32", "slli_epi64_32", "srli_epi64_32", "sub_epi64"]
+      "mask_sub_epi64", "movehdup_ps", "mul_epu32", "slli_epi64_32", "srli_epi64_32", "sub_epi64"]
   | .square => ["add_epi64", "cmplt_epu64_mask", "mask_add_epi64", "mask_sub_epi64",
-      "mul_epu32", "slli_epi64_33", "srli_epi64_31", "srli_epi64_32", "srli_epi64_33",
+      "movehdup_ps", "mul_epu32", "slli_epi64_33", "srli_epi64_31", "srli_epi64_32", "srli_epi64_33",
       "sub_epi64"]
   | .halve => ["mask_add_epi64", "srli_epi64_1", "test_epi64_mask"]
   | .interleave => ["permutex2var_epi64"]
@@ -360,20 +361,20 @@ private def GoldilocksUnary {n : ℕ} (model : (Fin n → BitVec 64) → Fin n �
   ∀ a i, Goldilocks.AVX2.Equivalent (model a i).toNat (scalar (a i).toNat)
 
 def goldilocksAvx2Correct : PackedRecipeKind → Prop
-  | .add => GoldilocksBinary Goldilocks.AVX2.addCanonical Goldilocks.add
+  | .add => GoldilocksBinary Goldilocks.AVX2.addShifted Goldilocks.add
   | .sub => GoldilocksBinary Goldilocks.AVX2.sub Goldilocks.sub
   | .neg => GoldilocksUnary Goldilocks.AVX2.neg Goldilocks.neg
-  | .mul => GoldilocksBinary Goldilocks.AVX2.mulOnce Goldilocks.mul
-  | .square => GoldilocksUnary Goldilocks.AVX2.squareOnce Goldilocks.square
+  | .mul => GoldilocksBinary Goldilocks.AVX2.mulShifted Goldilocks.mul
+  | .square => GoldilocksUnary Goldilocks.AVX2.squareShifted Goldilocks.square
   | .halve => GoldilocksUnary Goldilocks.AVX2.halve Goldilocks.halve
   | .interleave => PackedInterleave Goldilocks.AVX2.interleave
 
 theorem goldilocksAvx2_correct : ∀ kind, goldilocksAvx2Correct kind
-  | .add => Goldilocks.AVX2.addCanonical_equivalent
+  | .add => Goldilocks.AVX2.addShifted_equivalent
   | .sub => Goldilocks.AVX2.sub_equivalent
   | .neg => Goldilocks.AVX2.neg_equivalent
-  | .mul => Goldilocks.AVX2.mulOnce_equivalent
-  | .square => Goldilocks.AVX2.squareOnce_equivalent
+  | .mul => Goldilocks.AVX2.mulShifted_equivalent
+  | .square => Goldilocks.AVX2.squareShifted_equivalent
   | .halve => Goldilocks.AVX2.halve_equivalent
   | .interleave => Goldilocks.AVX2.interleave_correct
 

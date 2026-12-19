@@ -43,14 +43,46 @@ def canonicalize (a : Lanes64) : Lanes64 :=
 
 def addCanonical (a b : Lanes64) : Lanes64 := addOnce a (canonicalize b)
 
+private def shiftSign (a : Lanes64) : Lanes64 := xorEpi64 a (splat (2 ^ 63))
+
+def addShifted (a b : Lanes64) : Lanes64 :=
+  let shifted := shiftSign b
+  let canonical := addEpi64 shifted
+    (andEpi64 (cmpgtEpi64 shifted (shiftSign (splat (p - 1)))) (splat epsilon))
+  let sum := addEpi64 a canonical
+  shiftSign (addEpi64 sum (srliEpi64 32 (cmpgtEpi64 canonical sum)))
+
 private def mul32 (a b : Lanes64) : Lanes64 := mulEpu32 (toLanes32 a) (toLanes32 b)
 
 def reduceOnce (lo hi : Lanes64) : Lanes64 :=
   addOnce (subOnce lo (srliEpi64 32 hi)) (mul32 hi (splat epsilon))
 
+def reduceShifted (lo hi : Lanes64) : Lanes64 :=
+  let shifted := shiftSign lo
+  let diff := subEpi64 shifted (srliEpi64 32 hi)
+  let corrected := subEpi64 diff (srliEpi64 32 (cmpgtEpi64 diff shifted))
+  let sum := addEpi64 corrected (mul32 hi (splat epsilon))
+  shiftSign (addEpi64 sum (srliEpi64 32 (cmpgtEpi64 corrected sum)))
+
+def wideProductFast (a b : Lanes64) : Lanes64 × Lanes64 :=
+  let upperA := srliEpi64 32 a
+  let upperB := srliEpi64 32 b
+  let ll := mul32 a b
+  let lh := mul32 a upperB
+  let hl := mul32 upperA b
+  let hh := mul32 upperA upperB
+  let t₀ := addEpi64 hl (srliEpi64 32 ll)
+  let t₁ := addEpi64 lh (andMask32 t₀)
+  (addEpi64 (andMask32 ll) (slliEpi64 32 t₁),
+    addEpi64 (addEpi64 hh (srliEpi64 32 t₀)) (srliEpi64 32 t₁))
+
 def mulOnce (a b : Lanes64) : Lanes64 :=
-  let (lo, hi) := mulWideEpu64 a b
+  let (lo, hi) := wideProductFast a b
   reduceOnce lo hi
+
+def mulShifted (a b : Lanes64) : Lanes64 :=
+  let (lo, hi) := wideProductFast a b
+  reduceShifted lo hi
 
 def squareWide (a : Lanes64) : Lanes64 × Lanes64 :=
   let upper := srliEpi64 32 a
@@ -63,6 +95,10 @@ def squareWide (a : Lanes64) : Lanes64 × Lanes64 :=
 def squareOnce (a : Lanes64) : Lanes64 :=
   let (lo, hi) := squareWide a
   reduceOnce lo hi
+
+def squareShifted (a : Lanes64) : Lanes64 :=
+  let (lo, hi) := squareWide a
+  reduceShifted lo hi
 
 def halve (a : Lanes64) : Lanes64 :=
   let parity := andEpi64 a (splat 1)
@@ -111,6 +147,44 @@ private theorem signedFlippedCompare (a b : BitVec 64) :
       a.ult b := by
   simp only [BitVec.slt, BitVec.ult, flipSign, decide_eq_decide]
   omega
+
+private theorem sign_as_add (a : BitVec 64) :
+    (a ^^^ 0x8000000000000000) = a + 0x8000000000000000 := by
+  apply BitVec.eq_of_toInt_eq
+  rw [flipSign, BitVec.toInt_add, BitVec.toInt_eq_toNat_bmod a,
+    show (0x8000000000000000 : BitVec 64).toInt = -(2 ^ 63) by decide, Int.bmod_add_bmod]
+  symm
+  have ha := a.isLt
+  exact Int.bmod_eq_of_le (by omega) (by omega)
+
+private theorem shift_add_left (a b : Lanes64) :
+    addEpi64 (shiftSign a) b = shiftSign (addEpi64 a b) := by
+  funext i
+  change (a i ^^^ 0x8000000000000000) + b i =
+    (a i + b i) ^^^ 0x8000000000000000
+  simp only [sign_as_add]
+  rw [BitVec.add_assoc (a i) 0x8000000000000000 (b i),
+    BitVec.add_comm (0x8000000000000000 : BitVec 64) (b i), ← BitVec.add_assoc]
+
+private theorem shift_add_right (a b : Lanes64) :
+    addEpi64 a (shiftSign b) = shiftSign (addEpi64 a b) := by
+  funext i
+  change a i + (b i ^^^ 0x8000000000000000) =
+    (a i + b i) ^^^ 0x8000000000000000
+  simp only [sign_as_add, BitVec.add_assoc]
+
+private theorem shift_sub_left (a b : Lanes64) :
+    subEpi64 (shiftSign a) b = shiftSign (subEpi64 a b) := by
+  funext i
+  change (a i ^^^ 0x8000000000000000) - b i =
+    (a i - b i) ^^^ 0x8000000000000000
+  simp only [sign_as_add, BitVec.sub_eq_add_neg]
+  rw [BitVec.add_assoc (a i) 0x8000000000000000 (-b i),
+    BitVec.add_comm (0x8000000000000000 : BitVec 64) (-b i), ← BitVec.add_assoc]
+
+private theorem shift_twice (a : Lanes64) : shiftSign (shiftSign a) = a := by
+  funext i
+  simp only [shiftSign, xorEpi64, splat, BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
 
 private def correction (flag : Bool) : ℕ := if flag then epsilon else 0
 
@@ -196,6 +270,76 @@ private theorem add_lane_model (a b : ℕ) (ha : a < radix) (hb : b < radix) :
 private theorem sub_with_wrap {r a b : ℕ} (ha : a < r) (hab : b ≤ a) :
     (r + a - b) % r = a - b := by
   rw [Nat.add_sub_assoc hab, Nat.add_mod_left, Nat.mod_eq_of_lt ((Nat.sub_le _ _).trans_lt ha)]
+
+private theorem shrCompare (a b : Lanes64) :
+    srliEpi64 32 (cmpltEpu64 a b) = andEpi64 (cmpltEpu64 a b) (splat epsilon) := by
+  funext i
+  simp only [srliEpi64, andEpi64, compareMask, splat]
+  split <;> decide
+
+private theorem borrow_after_sub (a b : Lanes64) :
+    cmpltEpu64 a (subEpi64 a b) = cmpltEpu64 a b := by
+  funext i
+  have ha : (a i).toNat < radix := (a i).isLt
+  have hb : (b i).toNat < radix := (b i).isLt
+  simp only [compareMask, subBits]
+  by_cases h : (a i).toNat < (b i).toNat
+  · have hdiff : radix + (a i).toNat - (b i).toNat < radix := by omega
+    rw [Nat.mod_eq_of_lt hdiff, ite_eq_left h, ite_eq_left (by omega)]
+  · rw [sub_with_wrap ha (Nat.le_of_not_gt h), ite_eq_right h, ite_eq_right (by omega)]
+
+private theorem shiftSubOnce (a b : Lanes64) :
+    subEpi64 (subEpi64 (shiftSign a) b)
+      (srliEpi64 32 (cmpgtEpi64 (subEpi64 (shiftSign a) b) (shiftSign a))) =
+        shiftSign (subOnce a b) := by
+  rw [shift_sub_left]
+  change subEpi64 (shiftSign (subEpi64 a b))
+    (srliEpi64 32 (cmpltEpu64 a (subEpi64 a b))) = _
+  rw [borrow_after_sub, shrCompare, shift_sub_left]
+  rfl
+
+private theorem shiftAddOnce (a b : Lanes64) :
+    addEpi64 (addEpi64 (shiftSign a) b)
+      (srliEpi64 32 (cmpgtEpi64 (shiftSign a) (addEpi64 (shiftSign a) b))) =
+        shiftSign (addOnce a b) := by
+  rw [shift_add_left]
+  change addEpi64 (shiftSign (addEpi64 a b))
+    (srliEpi64 32 (cmpltEpu64 (addEpi64 a b) a)) = _
+  rw [shrCompare, shift_add_left]
+  rfl
+
+private theorem addOnce_comm (a b : Lanes64) : addOnce a b = addOnce b a := by
+  funext i
+  simp only [addOnce, addEpi64, andEpi64, carryEpu64, compareMask, BitVec.toNat_add]
+  simp only [BitVec.add_comm (a i) (b i)]
+  have ha : (a i).toNat < radix := (a i).isLt
+  have hb : (b i).toNat < radix := (b i).isLt
+  have h :
+      ((a i).toNat + (b i).toNat) % radix < (a i).toNat ↔
+        ((b i).toNat + (a i).toNat) % radix < (b i).toNat := by
+    rw [Nat.add_comm (a i).toNat (b i).toNat]
+    by_cases hsum : (b i).toNat + (a i).toNat < radix
+    · rw [Nat.mod_eq_of_lt hsum]
+      omega
+    · rw [mod_eq_sub_once (Nat.le_of_not_gt hsum) (by omega)]
+      omega
+  exact congrArg (fun correction : BitVec 64 => b i + a i + (correction &&& splat epsilon i))
+    (if_congr h rfl rfl)
+
+private theorem addShifted_eq (a b : Lanes64) : addShifted a b = addCanonical a b := by
+  have hc :
+      addEpi64 (shiftSign b)
+        (andEpi64 (cmpgtEpi64 (shiftSign b) (shiftSign (splat (p - 1)))) (splat epsilon)) =
+          shiftSign (canonicalize b) := by
+    rw [shift_add_left]
+    rfl
+  simp only [addShifted, hc, addCanonical]
+  rw [show addEpi64 a (shiftSign (canonicalize b)) =
+      addEpi64 (shiftSign (canonicalize b)) a from funext (fun i => BitVec.add_comm _ _),
+    shiftAddOnce, shift_twice, addOnce_comm]
+
+private theorem reduceShifted_eq (lo hi : Lanes64) : reduceShifted lo hi = reduceOnce lo hi := by
+  simp only [reduceShifted, shiftSubOnce, shiftAddOnce, shift_twice, reduceOnce]
 
 private theorem sub_corrections (r e a b : ℕ) (ha : a < r) (hb : b < r) (he : e + e ≤ r) :
     let d := (r + a - b) % r
@@ -520,6 +664,11 @@ theorem addCanonical_equivalent (a b : Lanes64) (i : Fin 4) :
   obtain ⟨h₂, e₂⟩ := add_correct (a i).isLt hb
   exact ⟨h₁, h₂, e₁.trans (by rw [hinterp, e₂])⟩
 
+theorem addShifted_equivalent (a b : Lanes64) (i : Fin 4) :
+    Equivalent (addShifted a b i).toNat (Goldilocks.add (a i).toNat (b i).toNat) := by
+  rw [addShifted_eq]
+  exact addCanonical_equivalent a b i
+
 theorem sub_equivalent (a b : Lanes64) (i : Fin 4) :
     Equivalent (sub a b i).toNat (Goldilocks.sub (a i).toNat (b i).toNat) := by
   rw [sub_lane]
@@ -535,11 +684,72 @@ theorem mul_equivalent (a b : Lanes64) (i : Fin 4) :
   rw [mul_lane]
   exact equiv_self (mul_correct (a i).isLt (b i).isLt).1
 
+set_option maxRecDepth 4096 in
+private theorem wideProductFast_lanes (a b : Lanes64) (i : Fin 4) :
+    ((wideProductFast a b).1 i).toNat = (a i).toNat * (b i).toNat % radix ∧
+      ((wideProductFast a b).2 i).toNat = (a i).toNat * (b i).toNat / radix := by
+  let al := (a i).toNat % limb
+  let bl := (b i).toNat % limb
+  let ah := (a i).toNat / limb
+  let bh := (b i).toNat / limb
+  let ll := al * bl
+  let lh := al * bh
+  let hl := ah * bl
+  let hh := ah * bh
+  let t₀ := hl + ll / limb
+  let t₁ := lh + t₀ % limb
+  have hal : al ≤ epsilon := by have h := Nat.mod_lt (a i).toNat (by decide : 0 < limb); unfold al epsilon; omega
+  have hbl : bl ≤ epsilon := by have h := Nat.mod_lt (b i).toNat (by decide : 0 < limb); unfold bl epsilon; omega
+  have hah : ah ≤ epsilon := by have h := right32_lt a i; unfold ah epsilon; omega
+  have hbh : bh ≤ epsilon := by have h := right32_lt b i; unfold bh epsilon; omega
+  have hll : ll ≤ epsilon * epsilon := Nat.mul_le_mul hal hbl
+  have hlh : lh ≤ epsilon * epsilon := Nat.mul_le_mul hal hbh
+  have hhl : hl ≤ epsilon * epsilon := Nat.mul_le_mul hah hbl
+  have ht₀ : t₀ < radix := by simp only [t₀, radix, epsilon, limb] at *; omega
+  have ht₁ : t₁ < radix := by
+    have h := Nat.mod_lt t₀ (by decide : 0 < limb)
+    simp only [t₁, radix, epsilon, limb] at *
+    omega
+  have hlow : ll % limb + t₁ % limb * limb < radix := by
+    have h₁ := Nat.mod_lt ll (by decide : 0 < limb)
+    have h₂ := Nat.mod_lt t₁ (by decide : 0 < limb)
+    simp only [limb, radix] at *
+    omega
+  obtain ⟨hloWord, hhiWord⟩ := Goldilocks.product_words (a i).toNat (b i).toNat
+  have hhigh : hh + t₀ / limb + t₁ / limb < radix := by
+    rw [show hh + t₀ / limb + t₁ / limb = _ from hhiWord]
+    have hprod := Goldilocks.mul_product_fits (a i).isLt (b i).isLt
+    simp only [radix] at *
+    omega
+  have hupperA : (srliEpi64 32 a i).toNat % limb = ah := by
+    rw [right32, Nat.mod_eq_of_lt (right32_lt a i)]
+  have hupperB : (srliEpi64 32 b i).toNat % limb = bh := by
+    rw [right32, Nat.mod_eq_of_lt (right32_lt b i)]
+  simp only [wideProductFast, addBits, mul32_lane, andLow]
+  simp only [left32, right32, addBits, mul32_lane, andLow]
+  rw [Nat.mod_eq_of_lt (right32_lt a i), Nat.mod_eq_of_lt (right32_lt b i)]
+  change (ll % limb + ((lh + t₀ % radix % limb) % radix * limb) % radix) % radix = _ ∧
+    (((hh + t₀ % radix / limb) % radix) + (lh + t₀ % radix % limb) % radix / limb) % radix = _
+  rw [Nat.mod_eq_of_lt ht₀]
+  change (ll % limb + (t₁ % radix * limb) % radix) % radix = _ ∧
+    (((hh + t₀ / limb) % radix) + t₁ % radix / limb) % radix = _
+  rw [Nat.mod_eq_of_lt ht₁, Nat.mod_eq_of_lt (lt_of_le_of_lt (Nat.le_add_right _ _) hhigh),
+    Nat.mod_eq_of_lt hhigh]
+  have hshift : (t₁ * limb) % radix = t₁ % limb * limb := by
+    simp only [limb, radix]
+    omega
+  rw [hshift, Nat.mod_eq_of_lt hlow]
+  exact ⟨hloWord, hhiWord⟩
+
 theorem mulOnce_equivalent (a b : Lanes64) (i : Fin 4) :
     Equivalent (mulOnce a b i).toNat (Goldilocks.mul (a i).toNat (b i).toNat) := by
-  have ⟨hlo, hhi⟩ := wideProductHalves a b i
+  have ⟨hlo, hhi⟩ := wideProductFast_lanes a b i
   simp only [mulOnce, reduceOnce_lane, hlo, hhi, Goldilocks.mul]
   exact equiv_self (mul_correct (a i).isLt (b i).isLt).1
+
+theorem mulShifted_equivalent (a b : Lanes64) (i : Fin 4) :
+    Equivalent (mulShifted a b i).toNat (Goldilocks.mul (a i).toNat (b i).toNat) := by
+  simpa only [mulShifted, reduceShifted_eq, mulOnce] using mulOnce_equivalent a b i
 
 private theorem leftShift_lane (a : Lanes64) (n : ℕ) (i : Fin 4) :
     (slliEpi64 n a i).toNat = ((a i).toNat * 2 ^ n) % radix := by
@@ -593,6 +803,10 @@ theorem squareOnce_equivalent (a : Lanes64) (i : Fin 4) :
   have ⟨hlo, hhi⟩ := squareWide_lanes a i
   simp only [squareOnce, reduceOnce_lane, hlo, hhi, Goldilocks.square, Goldilocks.mul]
   exact equiv_self (mul_correct (a i).isLt (a i).isLt).1
+
+theorem squareShifted_equivalent (a : Lanes64) (i : Fin 4) :
+    Equivalent (squareShifted a i).toNat (Goldilocks.square (a i).toNat) := by
+  simpa only [squareShifted, reduceShifted_eq, squareOnce] using squareOnce_equivalent a i
 
 theorem square_equivalent (a : Lanes64) (i : Fin 4) :
     Equivalent (square a i).toNat (Goldilocks.square (a i).toNat) :=
