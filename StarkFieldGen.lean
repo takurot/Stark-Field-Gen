@@ -15,6 +15,7 @@ import StarkFieldGen.Ops.MontyConvert
 import StarkFieldGen.Ops.MontyPower
 import StarkFieldGen.Ops.AVX2Monty
 import StarkFieldGen.Ops.AVX2ScalarAgreement
+import StarkFieldGen.Ops.AVX512Field31
 import StarkFieldGen.Ops.GoldilocksAVX2
 import StarkFieldGen.Ops.GoldilocksAVX512
 import StarkFieldGen.Ops.NEONMonty
