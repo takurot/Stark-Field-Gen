@@ -214,6 +214,13 @@ fn print_goldilocks_scalar(c: &Collated) -> String {
         "add" => {
             r#"#[inline]
 pub fn add(a: u64, b: u64) -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    if b < MODULUS {
+        // When b is canonical, adding EPSILON after a carry cannot carry again.
+        return add_single_carry(a, b);
+    } else {
+        core::hint::cold_path();
+    }
     let (sum, carry) = a.overflowing_add(b);
     let (sum, carry) = sum.overflowing_add(u64::from(carry) * u64::from(u32::MAX));
     if carry {
@@ -250,24 +257,30 @@ pub fn mul(a: u64, b: u64) -> u64 {
 
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-fn reduce_product_limbs(lo: u64, high: u64, mut folded: u64) -> u64 {
+fn reduce_product_limbs(lo: u64, high: u64, folded: u64) -> u64 {
     let (mut difference, borrow) = lo.overflowing_sub(high);
     if borrow {
         core::hint::cold_path();
         difference -= u64::from(u32::MAX);
     }
-    // SAFETY: The instructions only use initialized registers. The 32-bit
-    // subtraction writes either zero or u32::MAX according to the carry flag.
+    add_single_carry(difference, folded)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn add_single_carry(mut sum: u64, mut correction: u64) -> u64 {
+    // SAFETY: Both operands are initialized registers. The 32-bit subtraction
+    // writes either zero or u32::MAX according to the carry flag.
     unsafe {
         core::arch::asm!(
-            "add {difference}, {folded}",
-            "sbb {folded:e}, {folded:e}",
-            difference = inout(reg) difference,
-            folded = inout(reg) folded,
+            "add {sum}, {correction}",
+            "sbb {correction:e}, {correction:e}",
+            sum = inout(reg) sum,
+            correction = inout(reg) correction,
             options(pure, nomem, nostack),
         );
     }
-    difference + folded
+    sum + correction
 }
 
 #[cfg(not(target_arch = "x86_64"))]

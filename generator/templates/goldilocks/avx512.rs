@@ -5,15 +5,16 @@ use crate::MODULUS;
 
 #[inline]
 #[target_feature(enable = "avx512f")]
+fn canonicalize(a: __m512i, epsilon: __m512i) -> __m512i {
+    let threshold = _mm512_set1_epi64((MODULUS - 1) as i64);
+    _mm512_mask_add_epi64(a, _mm512_cmplt_epu64_mask(threshold, a), a, epsilon)
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
 fn add_impl(a: __m512i, b: __m512i) -> __m512i {
     let epsilon = _mm512_set1_epi64(i64::from(u32::MAX));
-    let canonical = _mm512_mask_add_epi64(
-        b,
-        _mm512_cmplt_epu64_mask(_mm512_set1_epi64((MODULUS - 1) as i64), b),
-        b,
-        epsilon,
-    );
-    add_once(a, canonical, epsilon)
+    add_once(a, canonicalize(b, epsilon), epsilon)
 }
 
 #[inline]
@@ -27,14 +28,12 @@ fn add_once(a: __m512i, b: __m512i, epsilon: __m512i) -> __m512i {
 #[target_feature(enable = "avx512f")]
 fn sub_impl(a: __m512i, b: __m512i) -> __m512i {
     let epsilon = _mm512_set1_epi64(i64::from(u32::MAX));
-    let zero = _mm512_setzero_si512();
-    let diff = _mm512_sub_epi64(a, b);
-    let fix = _mm512_mask_add_epi64(zero, _mm512_cmplt_epu64_mask(a, b), zero, epsilon);
-    let corrected = _mm512_sub_epi64(diff, fix);
+    let canonical = canonicalize(b, epsilon);
+    let difference = _mm512_sub_epi64(a, canonical);
     _mm512_mask_sub_epi64(
-        corrected,
-        _mm512_cmplt_epu64_mask(diff, fix),
-        corrected,
+        difference,
+        _mm512_cmplt_epu64_mask(a, canonical),
+        difference,
         epsilon,
     )
 }

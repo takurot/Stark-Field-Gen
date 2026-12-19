@@ -64,7 +64,7 @@ def PackedRecipeKind.mersenneAvx512Instructions : PackedRecipeKind → List Stri
 def PackedRecipeKind.goldilocksAvx2Instructions : PackedRecipeKind → List String
   | .add => ["add_epi64", "and_si256", "cmpgt_epi64", "srli_epi64_32", "xor_epi64"]
   | .sub | .neg =>
-    ["add_epi64", "and_si256", "cmpgt_epi64", "sub_epi64", "xor_epi64"]
+    ["add_epi64", "and_si256", "cmpgt_epi64", "srli_epi64_32", "sub_epi64", "xor_epi64"]
   | .mul =>
     ["add_epi64", "and_si256", "cmpgt_epi64", "mul_epu32", "mul_wide_epu64_hi",
       "mul_wide_epu64_lo", "slli_epi64_32", "srli_epi64_32", "sub_epi64", "xor_epi64"]
@@ -362,8 +362,8 @@ private def GoldilocksUnary {n : ℕ} (model : (Fin n → BitVec 64) → Fin n �
 
 def goldilocksAvx2Correct : PackedRecipeKind → Prop
   | .add => GoldilocksBinary Goldilocks.AVX2.addShifted Goldilocks.add
-  | .sub => GoldilocksBinary Goldilocks.AVX2.sub Goldilocks.sub
-  | .neg => GoldilocksUnary Goldilocks.AVX2.neg Goldilocks.neg
+  | .sub => GoldilocksBinary Goldilocks.AVX2.subShifted Goldilocks.sub
+  | .neg => GoldilocksUnary Goldilocks.AVX2.negShifted Goldilocks.neg
   | .mul => GoldilocksBinary Goldilocks.AVX2.mulShifted Goldilocks.mul
   | .square => GoldilocksUnary Goldilocks.AVX2.squareShifted Goldilocks.square
   | .halve => GoldilocksUnary Goldilocks.AVX2.halve Goldilocks.halve
@@ -371,8 +371,8 @@ def goldilocksAvx2Correct : PackedRecipeKind → Prop
 
 theorem goldilocksAvx2_correct : ∀ kind, goldilocksAvx2Correct kind
   | .add => Goldilocks.AVX2.addShifted_equivalent
-  | .sub => Goldilocks.AVX2.sub_equivalent
-  | .neg => Goldilocks.AVX2.neg_equivalent
+  | .sub => Goldilocks.AVX2.subShifted_equivalent
+  | .neg => Goldilocks.AVX2.negShifted_equivalent
   | .mul => Goldilocks.AVX2.mulShifted_equivalent
   | .square => Goldilocks.AVX2.squareShifted_equivalent
   | .halve => Goldilocks.AVX2.halve_equivalent
@@ -398,8 +398,8 @@ theorem goldilocksNeon_correct : ∀ kind, goldilocksNeonCorrect kind
 
 def goldilocksAvx512Correct : PackedRecipeKind → Prop
   | .add => GoldilocksBinary Goldilocks.AVX512.addCanonical Goldilocks.add
-  | .sub => GoldilocksBinary Goldilocks.AVX512.sub Goldilocks.sub
-  | .neg => GoldilocksUnary Goldilocks.AVX512.neg Goldilocks.neg
+  | .sub => GoldilocksBinary Goldilocks.AVX512.subCanonical Goldilocks.sub
+  | .neg => GoldilocksUnary Goldilocks.AVX512.negCanonical Goldilocks.neg
   | .mul => GoldilocksBinary Goldilocks.AVX512.mulOnce Goldilocks.mul
   | .square => GoldilocksUnary Goldilocks.AVX512.squareOnce Goldilocks.square
   | .halve => GoldilocksUnary Goldilocks.AVX512.halve Goldilocks.halve
@@ -407,8 +407,8 @@ def goldilocksAvx512Correct : PackedRecipeKind → Prop
 
 theorem goldilocksAvx512_correct : ∀ kind, goldilocksAvx512Correct kind
   | .add => Goldilocks.AVX512.addCanonical_equivalent
-  | .sub => Goldilocks.AVX512.sub_equivalent
-  | .neg => Goldilocks.AVX512.neg_equivalent
+  | .sub => Goldilocks.AVX512.subCanonical_equivalent
+  | .neg => Goldilocks.AVX512.negCanonical_equivalent
   | .mul => Goldilocks.AVX512.mulOnce_equivalent
   | .square => Goldilocks.AVX512.squareOnce_equivalent
   | .halve => Goldilocks.AVX512.halve_equivalent

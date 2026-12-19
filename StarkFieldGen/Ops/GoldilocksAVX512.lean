@@ -59,6 +59,10 @@ private def canonicalize (a : Lanes64) : Lanes64 :=
 
 def addCanonical (a b : Lanes64) : Lanes64 := addOnce a (canonicalize b)
 
+def subCanonical (a b : Lanes64) : Lanes64 := subOnce a (canonicalize b)
+
+def negCanonical (a : Lanes64) : Lanes64 := subCanonical (splat 0) a
+
 def reduceOnce (lo hi : Lanes64) : Lanes64 :=
   addOnce (subOnce lo (srliEpi64 32 hi)) (mul32 hi (splat epsilon))
 
@@ -226,6 +230,17 @@ theorem addCanonical_equivalent (a b : Lanes64) (i : Fin 8) :
   change AVX2.Equivalent (half k (addCanonical a b) j).toNat _
   simp only [addCanonical, half_addOnce, half_canonicalize]
   exact AVX2.addCanonical_equivalent (half k a) (half k b) j
+
+theorem subCanonical_equivalent (a b : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (subCanonical a b i).toNat (Goldilocks.sub (a i).toNat (b i).toNat) := by
+  obtain ⟨k, j, rfl⟩ := everyLane i
+  change AVX2.Equivalent (half k (subCanonical a b) j).toNat _
+  simp only [subCanonical, half_subOnce, half_canonicalize]
+  exact AVX2.subCanonical_equivalent (half k a) (half k b) j
+
+theorem negCanonical_equivalent (a : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (negCanonical a i).toNat (Goldilocks.neg (a i).toNat) :=
+  subCanonical_equivalent (splat 0) a i
 
 private theorem half_reduceOnce (k : Bool) (lo hi : Lanes64) :
     half k (reduceOnce lo hi) = AVX2.reduceOnce (half k lo) (half k hi) := by

@@ -45,12 +45,25 @@ def addCanonical (a b : Lanes64) : Lanes64 := addOnce a (canonicalize b)
 
 private def shiftSign (a : Lanes64) : Lanes64 := xorEpi64 a (splat (2 ^ 63))
 
-def addShifted (a b : Lanes64) : Lanes64 :=
-  let shifted := shiftSign b
-  let canonical := addEpi64 shifted
+private def canonicalizeShifted (a : Lanes64) : Lanes64 :=
+  let shifted := shiftSign a
+  addEpi64 shifted
     (andEpi64 (cmpgtEpi64 shifted (shiftSign (splat (p - 1)))) (splat epsilon))
+
+def addShifted (a b : Lanes64) : Lanes64 :=
+  let canonical := canonicalizeShifted b
   let sum := addEpi64 a canonical
   shiftSign (addEpi64 sum (srliEpi64 32 (cmpgtEpi64 canonical sum)))
+
+def subCanonical (a b : Lanes64) : Lanes64 := subOnce a (canonicalize b)
+
+def subShifted (a b : Lanes64) : Lanes64 :=
+  let lhs := shiftSign a
+  let rhs := canonicalizeShifted b
+  let diff := subEpi64 lhs rhs
+  subEpi64 diff (srliEpi64 32 (cmpgtEpi64 rhs lhs))
+
+def negShifted (a : Lanes64) : Lanes64 := subShifted (splat 0) a
 
 private def mul32 (a b : Lanes64) : Lanes64 := mulEpu32 (toLanes32 a) (toLanes32 b)
 
@@ -181,6 +194,14 @@ private theorem shift_sub_left (a b : Lanes64) :
   simp only [sign_as_add, BitVec.sub_eq_add_neg]
   rw [BitVec.add_assoc (a i) 0x8000000000000000 (-b i),
     BitVec.add_comm (0x8000000000000000 : BitVec 64) (-b i), ← BitVec.add_assoc]
+
+private theorem shift_sub_both (a b : Lanes64) :
+    subEpi64 (shiftSign a) (shiftSign b) = subEpi64 a b := by
+  funext i
+  change (a i ^^^ 0x8000000000000000) - (b i ^^^ 0x8000000000000000) = a i - b i
+  simp only [sign_as_add]
+  apply BitVec.sub_eq_iff_eq_add.mpr
+  rw [← BitVec.add_assoc, BitVec.sub_add_cancel]
 
 private theorem shift_twice (a : Lanes64) : shiftSign (shiftSign a) = a := by
   funext i
@@ -326,17 +347,24 @@ private theorem addOnce_comm (a b : Lanes64) : addOnce a b = addOnce b a := by
   exact congrArg (fun correction : BitVec 64 => b i + a i + (correction &&& splat epsilon i))
     (if_congr h rfl rfl)
 
+private theorem canonicalizeShifted_eq (a : Lanes64) :
+    canonicalizeShifted a = shiftSign (canonicalize a) := by
+  unfold canonicalizeShifted
+  rw [shift_add_left]
+  rfl
+
 private theorem addShifted_eq (a b : Lanes64) : addShifted a b = addCanonical a b := by
-  have hc :
-      addEpi64 (shiftSign b)
-        (andEpi64 (cmpgtEpi64 (shiftSign b) (shiftSign (splat (p - 1)))) (splat epsilon)) =
-          shiftSign (canonicalize b) := by
-    rw [shift_add_left]
-    rfl
-  simp only [addShifted, hc, addCanonical]
+  simp only [addShifted, canonicalizeShifted_eq, addCanonical]
   rw [show addEpi64 a (shiftSign (canonicalize b)) =
       addEpi64 (shiftSign (canonicalize b)) a from funext (fun i => BitVec.add_comm _ _),
     shiftAddOnce, shift_twice, addOnce_comm]
+
+private theorem subShifted_eq (a b : Lanes64) : subShifted a b = subCanonical a b := by
+  simp only [subShifted, canonicalizeShifted_eq, shift_sub_both]
+  change subEpi64 (subEpi64 a (canonicalize b))
+    (srliEpi64 32 (cmpltEpu64 a (canonicalize b))) = _
+  rw [shrCompare]
+  rfl
 
 private theorem reduceShifted_eq (lo hi : Lanes64) : reduceShifted lo hi = reduceOnce lo hi := by
   simp only [reduceShifted, shiftSubOnce, shiftAddOnce, shift_twice, reduceOnce]
@@ -434,7 +462,7 @@ private theorem addOnce_lane (a b : Lanes64) (i : Fin 4)
     simp only [h, Nat.le_of_not_gt h, ite_false, ite_true,
       mod_eq_sub_once (Nat.le_of_not_gt h) hsum, ht, Nat.mod_eq_of_lt ht]
 
-private theorem subOnce_lane (a b : Lanes64) (i : Fin 4) (hb : (b i).toNat ≤ epsilon) :
+private theorem subOnce_lane (a b : Lanes64) (i : Fin 4) (hb : (b i).toNat ≤ p) :
     (subOnce a b i).toNat = Goldilocks.sub (a i).toNat (b i).toNat := by
   have ha : (a i).toNat < radix := (a i).isLt
   have hb' : (b i).toNat < radix := (b i).isLt
@@ -449,7 +477,7 @@ private theorem subOnce_lane (a b : Lanes64) (i : Fin 4) (hb : (b i).toNat ≤ e
     simp only [h, Nat.not_lt_of_ge h, ite_false, ite_true, hd, d, Nat.sub_zero,
       Nat.add_mod_left, Nat.mod_eq_of_lt hlt]
   · have hd : d < radix := by dsimp only [d]; omega
-    have he : epsilon ≤ d := by simp only [d, radix, epsilon, limb] at *; omega
+    have he : epsilon ≤ d := by simp only [d, p, radix, epsilon, limb] at *; omega
     simp only [h, Nat.lt_of_not_ge h, ite_false, ite_true, he, Nat.mod_eq_of_lt hd]
     exact sub_with_wrap hd he
 
@@ -474,7 +502,7 @@ private theorem reduceOnce_lane (lo hi : Lanes64) (i : Fin 4) :
     simp only [epsilon] at *
     omega
   unfold reduceOnce Goldilocks.reduceProduct
-  rw [addOnce_lane _ _ _ (hfold.symm ▸ hsmall), subOnce_lane _ _ _ hhigh, hfold, right32]
+  rw [addOnce_lane _ _ _ (hfold.symm ▸ hsmall), subOnce_lane _ _ _ (hhigh.trans (by decide)), hfold, right32]
 
 set_option maxRecDepth 4096 in
 private theorem wideProductHalves (a b : Lanes64) (i : Fin 4) :
@@ -668,6 +696,29 @@ theorem addShifted_equivalent (a b : Lanes64) (i : Fin 4) :
     Equivalent (addShifted a b i).toNat (Goldilocks.add (a i).toNat (b i).toNat) := by
   rw [addShifted_eq]
   exact addCanonical_equivalent a b i
+
+theorem subCanonical_equivalent (a b : Lanes64) (i : Fin 4) :
+    Equivalent (subCanonical a b i).toNat (Goldilocks.sub (a i).toNat (b i).toNat) := by
+  have hb : (b i).toNat ∈ V := (b i).isLt
+  have hbound : (canonicalize b i).toNat ≤ p := by
+    rw [canonicalize_lane]
+    exact (canonical_correct hb).1.le
+  have hinterp : interp (Goldilocks.canonical (b i).toNat) = interp (b i).toNat := by
+    rw [canonical_eq_mod hb, interp_eq_cast, interp_eq_cast, ZMod.natCast_mod]
+  rw [subCanonical, subOnce_lane _ _ _ hbound, canonicalize_lane]
+  obtain ⟨h₁, e₁⟩ := sub_correct (a i).isLt
+    (show Goldilocks.canonical (b i).toNat ∈ V from (canonical_correct hb).1.trans (by decide))
+  obtain ⟨h₂, e₂⟩ := sub_correct (a i).isLt hb
+  exact ⟨h₁, h₂, e₁.trans (by rw [hinterp, e₂])⟩
+
+theorem subShifted_equivalent (a b : Lanes64) (i : Fin 4) :
+    Equivalent (subShifted a b i).toNat (Goldilocks.sub (a i).toNat (b i).toNat) := by
+  rw [subShifted_eq]
+  exact subCanonical_equivalent a b i
+
+theorem negShifted_equivalent (a : Lanes64) (i : Fin 4) :
+    Equivalent (negShifted a i).toNat (Goldilocks.neg (a i).toNat) :=
+  subShifted_equivalent (splat 0) a i
 
 theorem sub_equivalent (a b : Lanes64) (i : Fin 4) :
     Equivalent (sub a b i).toNat (Goldilocks.sub (a i).toNat (b i).toNat) := by

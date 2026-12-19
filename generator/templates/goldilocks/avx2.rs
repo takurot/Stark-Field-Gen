@@ -10,15 +10,22 @@ use self::intrinsics::{cmplt_epu64, mul_wide_epu64};
 
 #[inline]
 #[target_feature(enable = "avx2")]
+fn canonical_shifted(a: __m256i) -> __m256i {
+    let sign = _mm256_set1_epi64x(i64::MIN);
+    let threshold = _mm256_set1_epi64x((MODULUS - 1) as i64);
+    let epsilon = _mm256_set1_epi64x(i64::from(u32::MAX));
+    let shifted = _mm256_xor_si256(a, sign);
+    _mm256_add_epi64(
+        shifted,
+        _mm256_and_si256(cmplt_epu64(threshold, a), epsilon),
+    )
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
 fn add_impl(a: __m256i, b: __m256i) -> __m256i {
     let sign = _mm256_set1_epi64x(i64::MIN);
-    let threshold = _mm256_set1_epi64x(((MODULUS - 1) ^ (1 << 63)) as i64);
-    let epsilon = _mm256_set1_epi64x(i64::from(u32::MAX));
-    let shifted = _mm256_xor_si256(b, sign);
-    let canonical = _mm256_add_epi64(
-        shifted,
-        _mm256_and_si256(_mm256_cmpgt_epi64(shifted, threshold), epsilon),
-    );
+    let canonical = canonical_shifted(b);
     let sum = _mm256_add_epi64(a, canonical);
     let correction = _mm256_srli_epi64::<32>(_mm256_cmpgt_epi64(canonical, sum));
     _mm256_xor_si256(_mm256_add_epi64(sum, correction), sign)
@@ -27,14 +34,11 @@ fn add_impl(a: __m256i, b: __m256i) -> __m256i {
 #[inline]
 #[target_feature(enable = "avx2")]
 fn sub_impl(a: __m256i, b: __m256i) -> __m256i {
-    let epsilon = _mm256_set1_epi64x(i64::from(u32::MAX));
-    let difference = _mm256_sub_epi64(a, b);
-    let fix = _mm256_and_si256(cmplt_epu64(a, b), epsilon);
-    let corrected = _mm256_sub_epi64(difference, fix);
-    _mm256_sub_epi64(
-        corrected,
-        _mm256_and_si256(cmplt_epu64(difference, fix), epsilon),
-    )
+    let shifted_a = _mm256_xor_si256(a, _mm256_set1_epi64x(i64::MIN));
+    let shifted_b = canonical_shifted(b);
+    let difference = _mm256_sub_epi64(shifted_a, shifted_b);
+    let correction = _mm256_srli_epi64::<32>(_mm256_cmpgt_epi64(shifted_b, shifted_a));
+    _mm256_sub_epi64(difference, correction)
 }
 
 #[inline]
