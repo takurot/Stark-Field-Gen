@@ -156,11 +156,11 @@ fn unsupported_manifest_version_is_refused() {
 fn unsupported_ir_version_in_manifest_is_refused() {
     let f = Fixture::new("manifest-ir-version");
     let mut m = f.manifest();
-    m["irVersion"] = 2.into();
+    m["irVersion"] = 1.into();
     f.write_manifest(&m);
     assert!(matches!(
         f.collate(),
-        Err(Refusal::UnsupportedIr { version: 2, .. })
+        Err(Refusal::UnsupportedIr { version: 1, .. })
     ));
 }
 
@@ -168,11 +168,11 @@ fn unsupported_ir_version_in_manifest_is_refused() {
 fn unsupported_ir_file_version_is_refused() {
     let f = Fixture::new("ir-file-version");
     let mut ir = f.ir();
-    ir["version"] = 2.into();
+    ir["version"] = 1.into();
     f.write_ir(&ir);
     assert!(matches!(
         f.collate(),
-        Err(Refusal::UnsupportedIr { version: 2, .. })
+        Err(Refusal::UnsupportedIr { version: 1, .. })
     ));
 }
 

@@ -28,6 +28,15 @@ enum Op {
     UnpackloEpi64,
     UnpackhiEpi64,
     Permute2x128,
+    AddEpi64,
+    SubEpi64,
+    XorEpi64,
+    CmpgtEpi64,
+    CmpltEpu64,
+    CarryEpu64,
+    BorrowEpu64,
+    MulWideEpu64Lo,
+    MulWideEpu64Hi,
 }
 
 const OPS: &[(&str, Op, bool)] = &[
@@ -50,7 +59,46 @@ const OPS: &[(&str, Op, bool)] = &[
     ("unpacklo_epi64", Op::UnpackloEpi64, true),
     ("unpackhi_epi64", Op::UnpackhiEpi64, true),
     ("permute2x128_21", Op::Permute2x128, true),
+    ("add_epi64", Op::AddEpi64, true),
+    ("sub_epi64", Op::SubEpi64, true),
+    ("xor_epi64", Op::XorEpi64, true),
+    ("cmpgt_epi64", Op::CmpgtEpi64, true),
+    ("cmplt_epu64", Op::CmpltEpu64, true),
+    ("carry_epu64", Op::CarryEpu64, true),
+    ("borrow_epu64", Op::BorrowEpu64, true),
+    ("mul_wide_epu64_lo", Op::MulWideEpu64Lo, true),
+    ("mul_wide_epu64_hi", Op::MulWideEpu64Hi, true),
 ];
+
+#[target_feature(enable = "avx2")]
+fn cmplt_epu64(a: __m256i, b: __m256i) -> __m256i {
+    let sign = _mm256_set1_epi64x(i64::MIN);
+    _mm256_cmpgt_epi64(_mm256_xor_si256(b, sign), _mm256_xor_si256(a, sign))
+}
+
+#[target_feature(enable = "avx2")]
+fn mul_wide_epu64(a: __m256i, b: __m256i) -> (__m256i, __m256i) {
+    let upper_a = _mm256_srli_epi64::<32>(a);
+    let upper_b = _mm256_srli_epi64::<32>(b);
+    let ll = _mm256_mul_epu32(a, b);
+    let lh = _mm256_mul_epu32(a, upper_b);
+    let hl = _mm256_mul_epu32(upper_a, b);
+    let hh = _mm256_mul_epu32(upper_a, upper_b);
+    let mask = _mm256_set1_epi64x(0xffff_ffff);
+    let middle = _mm256_add_epi64(
+        _mm256_srli_epi64::<32>(ll),
+        _mm256_add_epi64(_mm256_and_si256(lh, mask), _mm256_and_si256(hl, mask)),
+    );
+    let low = _mm256_add_epi64(_mm256_and_si256(ll, mask), _mm256_slli_epi64::<32>(middle));
+    let high = _mm256_add_epi64(
+        hh,
+        _mm256_add_epi64(
+            _mm256_srli_epi64::<32>(lh),
+            _mm256_add_epi64(_mm256_srli_epi64::<32>(hl), _mm256_srli_epi64::<32>(middle)),
+        ),
+    );
+    (low, high)
+}
 
 #[target_feature(enable = "avx2")]
 fn execute(op: Op, a: Lanes, b: Lanes) -> Lanes {
@@ -80,6 +128,15 @@ fn execute(op: Op, a: Lanes, b: Lanes) -> Lanes {
         Op::UnpackloEpi64 => _mm256_unpacklo_epi64(a, b),
         Op::UnpackhiEpi64 => _mm256_unpackhi_epi64(a, b),
         Op::Permute2x128 => _mm256_permute2x128_si256::<0x21>(a, b),
+        Op::AddEpi64 => _mm256_add_epi64(a, b),
+        Op::SubEpi64 => _mm256_sub_epi64(a, b),
+        Op::XorEpi64 => _mm256_xor_si256(a, b),
+        Op::CmpgtEpi64 => _mm256_cmpgt_epi64(a, b),
+        Op::CmpltEpu64 => cmplt_epu64(a, b),
+        Op::CarryEpu64 => cmplt_epu64(_mm256_add_epi64(a, b), a),
+        Op::BorrowEpu64 => cmplt_epu64(a, b),
+        Op::MulWideEpu64Lo => mul_wide_epu64(a, b).0,
+        Op::MulWideEpu64Hi => mul_wide_epu64(a, b).1,
     };
     // SAFETY: The result contains 256 initialized bits and u32 accepts all bit patterns.
     unsafe { transmute::<__m256i, Lanes>(result) }

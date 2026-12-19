@@ -9,7 +9,7 @@ use std::fmt;
 use serde::Deserialize;
 
 pub const FORMAT: &str = "simdir";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// A `u64` written as lowercase hex with a `0x` prefix and no leading zeros.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -106,6 +106,9 @@ pub enum Op {
     Mul { width: Width },
     // An empty struct variant, so that `deny_unknown_fields` applies to it.
     MulWide {},
+    MulHi64 {},
+    AddCarry64 {},
+    SubBorrow64 {},
     And { width: Width },
     Shr { width: Width, k: u32 },
     Ltu { width: Width },
@@ -122,6 +125,8 @@ impl Op {
                 (vec![Ty::int(width); 2], Ty::int(width))
             }
             Op::MulWide {} => (vec![Ty::U32, Ty::U32], Ty::U64),
+            Op::MulHi64 {} => (vec![Ty::U64, Ty::U64], Ty::U64),
+            Op::AddCarry64 {} | Op::SubBorrow64 {} => (vec![Ty::U64, Ty::U64], Ty::Bool),
             Op::Shr { width, .. } => (vec![Ty::int(width)], Ty::int(width)),
             Op::Ltu { width } => (vec![Ty::int(width); 2], Ty::Bool),
             Op::Select { width } => (
@@ -312,6 +317,21 @@ mod tests {
 
     use Operand::{Imm, Reg};
     use Width::{W32, W64};
+
+    #[test]
+    fn wide_word_ops_match_their_manifest_signatures() {
+        for (name, result) in [
+            ("mulHi64", Ty::U64),
+            ("addCarry64", Ty::Bool),
+            ("subBorrow64", Ty::Bool),
+        ] {
+            let op: Op = serde_json::from_str(&format!(r#"{{"kind":"{name}"}}"#)).unwrap();
+            let good = unary(Ty::U64, op, &[Reg(0), Imm(Hex(u64::MAX))]);
+            assert_eq!(good.check().unwrap(), [Ty::U64, result]);
+            let bad = unary(Ty::U32, op, &[Reg(0), Imm(Hex(1))]);
+            assert!(matches!(bad.check(), Err(TypeError::RegType { .. })));
+        }
+    }
 
     // The `example`s of `StarkFieldGen/IR/Check.lean`, in order.
     #[test]

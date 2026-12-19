@@ -36,6 +36,10 @@ inductive Op where
   | sub (w : Width)
   | mul (w : Width)
   | mulWide
+  /-- The high half of a 64 × 64-bit unsigned product. Use `.mul .w64` for its low half. -/
+  | mulHi64
+  | addCarry64
+  | subBorrow64
   | and (w : Width)
   /-- Logical right shift by the constant `k`, which is not an operand. -/
   | shr (w : Width) (k : Nat)
@@ -66,6 +70,8 @@ structure Program where
 def Op.sig : Op → List Ty × Ty
   | .add w | .sub w | .mul w | .and w => ([.int w, .int w], .int w)
   | .mulWide => ([.u32, .u32], .u64)
+  | .mulHi64 => ([.u64, .u64], .u64)
+  | .addCarry64 | .subBorrow64 => ([.u64, .u64], .bool)
   | .shr w _ => ([.int w], .int w)
   | .ltu w => ([.int w, .int w], .bool)
   | .select w => ([.bool, .int w, .int w], .int w)

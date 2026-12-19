@@ -21,6 +21,21 @@ def odd (i : Fin 4) : Fin 8 := ⟨2 * i.val + 1, by omega⟩
 def mulEpu32 (a b : Lanes32) : Lanes64 := fun i =>
   (a (even i)).zeroExtend 64 * (b (even i)).zeroExtend 64
 
+def addEpi64 (a b : Lanes64) : Lanes64 := fun i => a i + b i
+def subEpi64 (a b : Lanes64) : Lanes64 := fun i => a i - b i
+def andEpi64 (a b : Lanes64) : Lanes64 := fun i => a i &&& b i
+def xorEpi64 (a b : Lanes64) : Lanes64 := fun i => a i ^^^ b i
+def cmpgtEpi64 (a b : Lanes64) : Lanes64 := fun i =>
+  if (b i).slt (a i) then -1 else 0
+
+/-- AVX2 compares unsigned words by flipping their sign bits before the signed comparison. -/
+def cmpltEpu64 (a b : Lanes64) : Lanes64 :=
+  let sign : Lanes64 := fun _ => 0x8000000000000000
+  cmpgtEpi64 (xorEpi64 b sign) (xorEpi64 a sign)
+
+def carryEpu64 (a b : Lanes64) : Lanes64 := cmpltEpu64 (addEpi64 a b) a
+def borrowEpu64 (a b : Lanes64) : Lanes64 := cmpltEpu64 a b
+
 def mulEpi32 (a b : Lanes32) : Lanes64 := fun i =>
   (a (even i)).signExtend 64 * (b (even i)).signExtend 64
 
@@ -35,6 +50,21 @@ def toLanes32 (a : Lanes64) : Lanes32 := fun i =>
 
 def toLanes64 (a : Lanes32) : Lanes64 := fun i =>
   ((a (odd i)).zeroExtend 64 <<< (32 : Nat)) ||| (a (even i)).zeroExtend 64
+
+/-- Low and high 64-bit halves of four unsigned products. AVX2 multiplies
+the low 32-bit words of each lane, so both cross terms are calculated separately. -/
+def mulWideEpu64 (a b : Lanes64) : Lanes64 × Lanes64 :=
+  let upperA := srliEpi64 32 a
+  let upperB := srliEpi64 32 b
+  let ll := mulEpu32 (toLanes32 a) (toLanes32 b)
+  let lh := mulEpu32 (toLanes32 a) (toLanes32 upperB)
+  let hl := mulEpu32 (toLanes32 upperA) (toLanes32 b)
+  let hh := mulEpu32 (toLanes32 upperA) (toLanes32 upperB)
+  let mask : Lanes64 := fun _ => 0xffffffff
+  let middle := addEpi64 (srliEpi64 32 ll) (addEpi64 (andEpi64 lh mask) (andEpi64 hl mask))
+  (addEpi64 (andEpi64 ll mask) (slliEpi64 32 middle),
+   addEpi64 hh (addEpi64 (srliEpi64 32 lh)
+     (addEpi64 (srliEpi64 32 hl) (srliEpi64 32 middle))))
 
 -- Shifts by 32 within each 64-bit word, seen as pairs of 32-bit lanes.
 def srliEpi64By32 (a : Lanes32) : Lanes32 := fun i =>

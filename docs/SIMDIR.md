@@ -1,6 +1,6 @@
 # SimdIR instruction set
 
-This is the reference for the Phase 0 `SimdIR` instruction set. The Lean definitions are in `StarkFieldGen/IR/Syntax.lean` (syntax), `StarkFieldGen/IR/Semantics.lean` (semantics), and `StarkFieldGen/IR/Check.lean` (type checker). The design rationale is in [design/simdir-p0.md](design/simdir-p0.md).
+This is the reference for the `SimdIR` instruction set. The Lean definitions are in `StarkFieldGen/IR/Syntax.lean` (syntax), `StarkFieldGen/IR/Semantics.lean` (semantics), and `StarkFieldGen/IR/Check.lean` (type checker). The design rationale is in [design/simdir-p0.md](design/simdir-p0.md).
 
 ## Types
 
@@ -28,6 +28,9 @@ In the table, `x`, `y`, and `c` are the operand values in order. "Result" is the
 | `sub32`, `sub64` | `.sub w` | `uw, uw` | `uw` | `(x + 2^w - y) mod 2^w` | `x.wrapping_sub(y)` |
 | `mul32`, `mul64` | `.mul w` | `uw, uw` | `uw` | `(x * y) mod 2^w` | `x.wrapping_mul(y)` |
 | `mul_wide` | `.mulWide` | `u32, u32` | `u64` | `x * y` | `(x as u64) * (y as u64)` |
+| `mul_hi64` | `.mulHi64` | `u64, u64` | `u64` | `(x * y) / 2^64` rounded down | `(((x as u128) * (y as u128)) >> 64) as u64` |
+| `add_carry64` | `.addCarry64` | `u64, u64` | `bool` | `1` if `2^64 ≤ x + y` | `x.overflowing_add(y).1` |
+| `sub_borrow64` | `.subBorrow64` | `u64, u64` | `bool` | `1` if `x < y` | `x.overflowing_sub(y).1` |
 | `and32`, `and64` | `.and w` | `uw, uw` | `uw` | bitwise and of `x` and `y` | `x & y` |
 | `shr32 k`, `shr64 k` | `.shr w k` | `uw` | `uw` | `x / 2^k` (rounded down) | `x >> k` |
 | `ltu32`, `ltu64` | `.ltu w` | `uw, uw` | `bool` | `1` if `x < y`, else `0` | `x < y` |
@@ -36,6 +39,13 @@ In the table, `x`, `y`, and `c` are the operand values in order. "Result" is the
 | `zext32_64` | `.zext .w32 .w64` | `u32` | `u64` | `x` | `x as u64` |
 
 For `mul_wide`, both operands are below `2^32`, so the product is below `2^64` and the mask does not change it. For `shr`, the shift amount `k` is part of the operation, not an operand.
+
+A 128-bit product is represented by two 64-bit registers. The low register uses
+`.mul .w64` and the high register uses `.mulHi64`. Carry and borrow are booleans
+in scalar SimdIR. The AVX2 model represents each comparison, carry, or borrow as
+an all-ones or zero 64-bit lane mask. It implements unsigned comparison by
+flipping the sign bits before a signed comparison and widens multiplication
+by combining four unsigned 32-bit partial products per lane.
 
 ## Type checker
 
@@ -60,7 +70,7 @@ The Rust templates are chosen so that, on a well-typed program with inputs that 
 
 ## JSON format
 
-`lake exe manifest <outdir>` writes one IR file per certificate to `<outdir>/ir/` and an index of them to `<outdir>/manifest.json`. The IR format is `"simdir"`, version `1`. Any change to the schema, or to the bytes printed for an existing program, increments the version.
+`lake exe manifest <outdir>` writes one IR file per certificate to `<outdir>/ir/` and an index of them to `<outdir>/manifest.json`. The IR format is `"simdir"`, version `2`. Any change to the schema, or to the bytes printed for an existing program, increments the version.
 
 Both files are printed by `Lean.Json.compress`. The output has no whitespace and no trailing newline, and object keys appear in sorted order (`Lean.Json` stores objects in a `TreeMap`). The bytes on disk are the canonical form, and a digest is the lowercase hex SHA-256 of exactly those bytes. The Lean encoder is `StarkFieldGen/Cert/Json.lean`.
 
@@ -71,7 +81,7 @@ Numbers that can exceed `2^53` are written as strings, because some JSON parsers
 | Field | Type | Contents |
 | --- | --- | --- |
 | `format` | string | `"simdir"` |
-| `version` | number | `1` |
+| `version` | number | `2` |
 | `inputs` | array of types | Input types in register order |
 | `body` | array of instructions | Instructions in order. Instruction `j` writes register `len(inputs) + j` |
 | `outputs` | array of numbers | Registers returned, in order |
@@ -84,6 +94,9 @@ An op is an object whose `kind` names the Lean constructor and whose other field
 | --- | --- |
 | `.add w`, `.sub w`, `.mul w`, `.and w` | `{"kind": "add", "width": w}`, and likewise `"sub"`, `"mul"`, `"and"` |
 | `.mulWide` | `{"kind": "mulWide"}` |
+| `.mulHi64` | `{"kind": "mulHi64"}` |
+| `.addCarry64` | `{"kind": "addCarry64"}` |
+| `.subBorrow64` | `{"kind": "subBorrow64"}` |
 | `.shr w k` | `{"kind": "shr", "width": w, "k": k}` |
 | `.ltu w`, `.select w` | `{"kind": "ltu", "width": w}`, `{"kind": "select", "width": w}` |
 | `.trunc src dst`, `.zext src dst` | `{"kind": "trunc", "src": src, "dst": dst}`, and likewise `"zext"` |
@@ -97,7 +110,7 @@ For example, the instruction `r8: u64 = shr64 r6 32` is `{"args":[{"reg":6}],"op
 | `format` | string | `"sfg-manifest"` |
 | `version` | number | `1` without a config, `2` with a config |
 | `irFormat` | string | Format of the IR files, `"simdir"` |
-| `irVersion` | number | Version of the IR files, `1` |
+| `irVersion` | number | Version of the IR files, `2` |
 | `generatorRev` | string | `SFG_GENERATOR_REV` if it is set and non-empty, else the output of `git rev-parse HEAD` |
 | `inputsFormat` | number | `2`, the version of the `inputsDigest` recipe below |
 | `inputsDigest` | string | Hash of the verification inputs, defined below |
