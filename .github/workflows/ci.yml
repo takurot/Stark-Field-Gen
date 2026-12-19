@@ -587,18 +587,13 @@ jobs:
 
   benchmark-avx512-native:
     needs: lean
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
-        slot: [1, 2, 3]
-    runs-on: ${{ matrix.platform }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Check native x86-64-v4 availability
         id: hardware
         env:
-          PLATFORM: ${{ matrix.platform }}-${{ matrix.slot }}
+          PLATFORM: ubuntu-latest
         run: |
           mkdir -p target/native-avx512
           python3 - <<'PY'
@@ -651,12 +646,17 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: native-avx512-${{ matrix.platform }}-${{ matrix.slot }}-${{ github.run_attempt }}
+          name: native-avx512-ubuntu-latest-${{ github.run_attempt }}
           path: |
             target/native-avx512/availability.json
             target/native-avx512/*/benchmark-evidence.json
             target/native-avx512/*/result.md
           if-no-files-found: error
+      - name: Require native x86-64-v4
+        if: steps.hardware.outputs.avx512_available == 'false'
+        run: |
+          echo 'This runner lacks native x86-64-v4, so AVX-512 throughput was not measured.' >&2
+          exit 1
 
   simd-conformance:
     strategy:

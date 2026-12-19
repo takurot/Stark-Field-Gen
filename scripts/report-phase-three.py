@@ -78,28 +78,18 @@ def main():
             )
             print(f"- {field} {backend} — {verify(record, field, backend, revision, run_id)}")
 
-    candidates = sorted(evidence.glob("native-avx512-*/availability.json"))
-    actual = 0
-    for platform in sorted({load(path)["platform"] for path in candidates}):
-        availability = latest(
-            (path for path in candidates if load(path)["platform"] == platform), revision, run_id
+    availability = latest(evidence.glob("native-avx512-*/availability.json"), revision, run_id)
+    assert availability["native"] is True and NATIVE_FLAGS.issubset(availability["cpu_flags"]), availability
+    platform = availability["platform"]
+    for field in FIELDS:
+        record = latest(
+            evidence.glob(f"native-avx512-{platform}-*/{field}/benchmark-evidence.json"),
+            revision,
+            run_id,
         )
-        if availability["native"] is False:
-            assert not NATIVE_FLAGS.issubset(availability["cpu_flags"]), availability
-            print(f"- {platform} has no native x86-64-v4. CPU `{availability['cpu']}`")
-            continue
-        assert availability["native"] is True and NATIVE_FLAGS.issubset(availability["cpu_flags"]), availability
-        actual += 1
-        for field in FIELDS:
-            record = latest(
-                evidence.glob(f"native-avx512-{platform}-*/{field}/benchmark-evidence.json"),
-                revision,
-                run_id,
-            )
-            assert record["attempt"] == availability["attempt"] and record["cpu"] == availability["cpu"], record
-            assert record["rustflags"] == "-C target-cpu=x86-64-v4", record
-            print(f"- {field} AVX-512 on {platform} — {verify(record, field, 'avx512', revision, run_id)}")
-    assert actual > 0, "No native AVX-512 benchmark completed on a capable runner"
+        assert record["attempt"] == availability["attempt"] and record["cpu"] == availability["cpu"], record
+        assert record["rustflags"] == "-C target-cpu=x86-64-v4", record
+        print(f"- {field} AVX-512 on {platform} — {verify(record, field, 'avx512', revision, run_id)}")
 
 
 if __name__ == "__main__":
