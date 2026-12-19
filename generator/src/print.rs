@@ -216,7 +216,12 @@ fn print_goldilocks_scalar(c: &Collated) -> String {
 pub fn add(a: u64, b: u64) -> u64 {
     let (sum, carry) = a.overflowing_add(b);
     let (sum, carry) = sum.overflowing_add(u64::from(carry) * u64::from(u32::MAX));
-    if carry { sum + u64::from(u32::MAX) } else { sum }
+    if carry {
+        core::hint::cold_path();
+        sum + u64::from(u32::MAX)
+    } else {
+        sum
+    }
 }
 "#
         }
@@ -245,25 +250,24 @@ pub fn mul(a: u64, b: u64) -> u64 {
 
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-fn reduce_product_limbs(mut lo: u64, high: u64, folded: u64) -> u64 {
-    // SAFETY: These instructions only read and write their initialized register operands.
-    // The initial subtract and add set CF on borrow and carry, respectively.
-    // Each sbb produces the corresponding 32-bit correction, with zeroes in the high bits.
+fn reduce_product_limbs(lo: u64, high: u64, mut folded: u64) -> u64 {
+    let (mut difference, borrow) = lo.overflowing_sub(high);
+    if borrow {
+        core::hint::cold_path();
+        difference -= u64::from(u32::MAX);
+    }
+    // SAFETY: The instructions only use initialized registers. The 32-bit
+    // subtraction writes either zero or u32::MAX according to the carry flag.
     unsafe {
         core::arch::asm!(
-            "sub {lo}, {high}",
-            "sbb {high:e}, {high:e}",
-            "sub {lo}, {high}",
-            "add {lo}, {folded}",
+            "add {difference}, {folded}",
             "sbb {folded:e}, {folded:e}",
-            "add {lo}, {folded}",
-            lo = inout(reg) lo,
-            high = inout(reg) high => _,
-            folded = inout(reg) folded => _,
+            difference = inout(reg) difference,
+            folded = inout(reg) folded,
             options(pure, nomem, nostack),
         );
     }
-    lo
+    difference + folded
 }
 
 #[cfg(not(target_arch = "x86_64"))]

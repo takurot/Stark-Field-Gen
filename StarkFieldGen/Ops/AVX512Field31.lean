@@ -38,12 +38,19 @@ def montyMul (p mu : ℕ) (a b : Lanes32) : Lanes32 :=
 
 def montySquare (p mu : ℕ) (a : Lanes32) : Lanes32 := montyMul p mu a a
 
-def mersenneMul (a b : Lanes32) : Lanes32 :=
+private def mersenneMulReference (a b : Lanes32) : Lanes32 :=
   let even := mulEpu32 a b
   let odd := mulEpu32 (toLanes32 (srliEpi64 31 (toLanes64 a))) (movehdupPs b)
   let lo := maskBlendEpi32 0xaaaa (toLanes32 even) (toLanes32 (slliEpi64 31 odd))
   let hi := maskBlendEpi32 0xaaaa (toLanes32 (srliEpi64 31 even)) (toLanes32 odd)
   reduce Mersenne31.p (addEpi32 (andEpi32 lo (splat Mersenne31.p)) hi)
+
+def mersenneMul (a b : Lanes32) : Lanes32 :=
+  let doubledEven := toLanes32 (mulEpu32 (addEpi32 a a) b)
+  let doubledOdd := toLanes32 (mulEpu32 (toLanes32 (srliEpi64 31 (toLanes64 a))) (movehdupPs b))
+  let lo := srliEpi32 1 (maskMoveLowDupPs doubledEven 0xaaaa doubledOdd)
+  let hi := maskMoveHighDupPs doubledOdd 0x5555 doubledEven
+  reduce Mersenne31.p (addEpi32 lo hi)
 
 def mersenneSquare (a : Lanes32) : Lanes32 := mersenneMul a a
 
@@ -189,10 +196,136 @@ theorem montyMul_half (p mu : ℕ) (a b : Lanes32) (upper : Bool) :
     half_wordSub, half_extract, half_product]
   rfl
 
-theorem mersenneMul_half (a b : Lanes32) (upper : Bool) :
+private theorem mersenneDoubleEven (a b : Lanes32) (ha : ∀ i, (a i).toNat ∈ Mersenne31.V) :
+    mulEpu32 (addEpi32 a a) b = slliEpi64 1 (mulEpu32 a b) := by
+  funext i
+  let x := a (even i)
+  let y := (b (even i)).zeroExtend 64
+  have hx := Mersenne31.le_modulus (ha (even i))
+  have doubled : (x + x).zeroExtend 64 = x.zeroExtend 64 + x.zeroExtend 64 := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth_of_le (by decide : 32 ≤ 64),
+      BitVec.toNat_add]
+    have h32 : x.toNat + x.toNat < 2 ^ 32 := by
+      change x.toNat ≤ Mersenne31.p at hx
+      unfold Mersenne31.p at hx
+      omega
+    rw [Nat.mod_eq_of_lt h32, Nat.mod_eq_of_lt (show x.toNat + x.toNat < 2 ^ 64 by omega)]
+  change (x + x).zeroExtend 64 * y = (x.zeroExtend 64 * y) <<< (1 : Nat)
+  rw [doubled, BitVec.add_mul, BitVec.shiftLeft_eq_mul_twoPow]
+  let product := x.zeroExtend 64 * y
+  change product + product = product * (2 : BitVec 64)
+  rw [show (2 : BitVec 64) = 1 + 1 by decide, BitVec.mul_add]
+  change product + product = product * (1#64) + product * (1#64)
+  rw [BitVec.mul_one]
+
+private theorem mersenneLowMask (i : ℕ) (hi : i < 32) :
+    (0x7fffffff : BitVec 32).getLsbD i = decide (i < 31) := by
+  change (BitVec.ofNat 32 (2 ^ 31 - 1)).getLsbD i = _
+  rw [BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]
+  simp only [hi, decide_true, Bool.true_and]
+
+private theorem mersenneLowEven (word : BitVec 64) :
+    ((word <<< (1 : Nat)).extractLsb' 0 32) >>> (1 : Nat) =
+      word.extractLsb' 0 32 &&& (0x7fffffff : BitVec 32) := by
+  apply BitVec.eq_of_getLsbD_eq_iff.mpr
+  intro i hi
+  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_extractLsb', BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_and, Nat.zero_add, mersenneLowMask i hi]
+  have range : decide (1 + i < 32) = decide (i < 31) := by
+    simp only [decide_eq_decide]
+    omega
+  simp only [range, hi, show 1 + i < 64 by omega, show ¬1 + i < 1 by omega,
+    show 1 + i - 1 = i by omega, decide_true, decide_false, Bool.not_false, Bool.true_and,
+    Bool.and_comm]
+
+private theorem mersenneLowOdd (word : BitVec 64) :
+    (word.extractLsb' 0 32) >>> (1 : Nat) =
+      (word <<< (31 : Nat)).extractLsb' 32 32 &&& (0x7fffffff : BitVec 32) := by
+  apply BitVec.eq_of_getLsbD_eq_iff.mpr
+  intro i hi
+  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_extractLsb', BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_and, Nat.zero_add, mersenneLowMask i hi]
+  have range : decide (1 + i < 32) = decide (i < 31) := by
+    simp only [decide_eq_decide]
+    omega
+  simp only [range, hi, show 32 + i < 64 by omega, show ¬32 + i < 31 by omega,
+    show 32 + i - 31 = 1 + i by omega, decide_true, decide_false, Bool.not_false, Bool.true_and,
+    Bool.and_comm]
+
+private theorem mersenneHighEven (word : BitVec 64) :
+    (word <<< (1 : Nat)).extractLsb' 32 32 =
+      (word >>> (31 : Nat)).extractLsb' 0 32 := by
+  apply BitVec.eq_of_getLsbD_eq_iff.mpr
+  intro i hi
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight,
+    Nat.zero_add, hi, show 32 + i < 64 by omega, show ¬32 + i < 1 by omega,
+    show 32 + i - 1 = 31 + i by omega, decide_true, decide_false, Bool.not_false, Bool.true_and]
+
+private theorem everyPair (i : Fin 16) : ∃ j : Fin 8, i = even j ∨ i = odd j := by
+  let j : Fin 8 := ⟨i.val / 2, by omega⟩
+  exact ⟨j, by
+    by_cases he : i.val % 2 = 0
+    · exact Or.inl (Fin.ext (by simp only [even, j]; omega))
+    · exact Or.inr (Fin.ext (by simp only [odd, j]; omega))⟩
+
+private theorem evenPair (i : Fin 8) :
+    (⟨(even i).val / 2, by omega⟩ : Fin 8) = i := by
+  apply Fin.ext
+  simp [even]
+
+private theorem oddPair (i : Fin 8) :
+    (⟨(odd i).val / 2, by omega⟩ : Fin 8) = i := by
+  apply Fin.ext
+  change (2 * i.val + 1) / 2 = i.val
+  omega
+
+private theorem extractEven (a : Lanes64) (i : Fin 8) :
+    toLanes32 a (even i) = (a i).extractLsb' 0 32 := by
+  simp only [toLanes32, evenPair, show (even i).val % 2 = 0 by simp [even], Nat.mul_zero]
+
+private theorem extractOdd (a : Lanes64) (i : Fin 8) :
+    toLanes32 a (odd i) = (a i).extractLsb' 32 32 := by
+  simp only [toLanes32, oddPair, show (odd i).val % 2 = 1 by simp [odd], Nat.mul_one]
+
+private theorem mergeMasks (i : Fin 8) :
+    (0xaaaa : Mask32).getLsbD (even i).val = false ∧
+    (0xaaaa : Mask32).getLsbD (odd i).val = true ∧
+    (0x5555 : Mask32).getLsbD (even i).val = true ∧
+    (0x5555 : Mask32).getLsbD (odd i).val = false := by fin_cases i <;> decide
+
+private theorem mersenneLowMerge (a b : Lanes64) :
+    srliEpi32 1 (maskMoveLowDupPs (toLanes32 (slliEpi64 1 a)) 0xaaaa (toLanes32 b)) =
+      andEpi32 (maskBlendEpi32 0xaaaa (toLanes32 a) (toLanes32 (slliEpi64 31 b)))
+        (splat Mersenne31.p) := by
+  funext lane
+  obtain ⟨i, rfl | rfl⟩ := everyPair lane
+  · simp only [srliEpi32, andEpi32, maskMoveLowDupPs, maskBlendEpi32, (mergeMasks i).1,
+      Bool.false_eq_true, ite_false, extractEven]
+    exact mersenneLowEven (a i)
+  · simp only [srliEpi32, andEpi32, maskMoveLowDupPs, maskBlendEpi32, (mergeMasks i).2.1,
+      ite_true, oddPair, extractEven, extractOdd]
+    exact mersenneLowOdd (b i)
+
+private theorem mersenneHighMerge (a b : Lanes64) :
+    maskMoveHighDupPs (toLanes32 b) 0x5555 (toLanes32 (slliEpi64 1 a)) =
+      maskBlendEpi32 0xaaaa (toLanes32 (srliEpi64 31 a)) (toLanes32 b) := by
+  funext lane
+  obtain ⟨i, rfl | rfl⟩ := everyPair lane
+  · simp only [maskMoveHighDupPs, maskBlendEpi32, (mergeMasks i).1, (mergeMasks i).2.2.1,
+      Bool.false_eq_true, ite_false, ite_true, movehdupPs, evenPair, extractEven, extractOdd]
+    exact mersenneHighEven (a i)
+  · simp only [maskMoveHighDupPs, maskBlendEpi32, (mergeMasks i).2.1, (mergeMasks i).2.2.2,
+      Bool.false_eq_true, ite_false, ite_true]
+
+theorem mersenneMul_half (a b : Lanes32) (upper : Bool) (ha : ∀ i, (a i).toNat ∈ Mersenne31.V) :
     half32 upper (mersenneMul a b) = Mersenne31.AVX2.mul (half32 upper a) (half32 upper b) := by
-  simp only [mersenneMul, reduce, half_wordMin, half_wordAdd, half_wordSub, half_wordAnd, half_blend,
-    half_extract, half_product, half_shiftRight, half_shiftLeft, half_pack, half_dup]
+  have reference : mersenneMul a b = mersenneMulReference a b := by
+    simp only [mersenneMul, mersenneMulReference, mersenneDoubleEven a b ha, mersenneLowMerge,
+      mersenneHighMerge]
+  rw [reference]
+  simp only [mersenneMulReference, reduce, half_wordMin, half_wordAdd, half_wordSub, half_wordAnd,
+    half_blend, half_extract, half_product, half_shiftRight, half_shiftLeft, half_pack, half_dup]
   rfl
 
 theorem interleave_correct (a b : Lanes32) (k : ℕ) :

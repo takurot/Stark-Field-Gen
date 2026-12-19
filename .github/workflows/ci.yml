@@ -166,6 +166,8 @@ jobs:
               ([.ir_manifest.entries[] | select(.backend == "avx512" and .modulus != "0xffffffff00000001")] | length == 21)
             ' "target/$field-avx512/PROVENANCE.json"
             if [[ -n "${SFG_SDE:-}" ]]; then
+              # Avoid concurrent test-thread mappings in Pin.
+              export RUST_TEST_THREADS=1
               export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SFG_SDE -skx --"
             fi
             SFG_EXPECT_PACKING_WIDTH=16 SFG_EXPECT_BACKEND=avx512 RUSTFLAGS="-C target-feature=+avx512f" \
@@ -274,6 +276,8 @@ jobs:
             ([.ir_manifest.entries[] | select(.backend == "avx512" and .modulus == "0xffffffff00000001")] | length == 7)
           ' target/native-goldilocks/PROVENANCE.json
           if [[ -n "${SFG_SDE:-}" ]]; then
+            # Avoid concurrent test-thread mappings in Pin.
+            export RUST_TEST_THREADS=1
             export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SFG_SDE -skx --"
           fi
           SFG_EXPECT_PACKING_WIDTH=8 SFG_EXPECT_BACKEND=avx512 \

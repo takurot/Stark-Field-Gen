@@ -79,6 +79,8 @@ avx512	slli_epi64_33	avx512f
 avx512	mul_epu32	avx512f
 avx512	mul_epi32	avx512f
 avx512	movehdup_ps	avx512f
+avx512	mask_movehdup_ps	avx512f
+avx512	mask_moveldup_ps	avx512f
 avx512	mask_blend_epi32	avx512f
 avx512	mask_add_epi32	avx512f
 avx512	mask_sub_epi32	avx512f

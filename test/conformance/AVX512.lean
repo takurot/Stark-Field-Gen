@@ -36,6 +36,8 @@ private def cases (a b c : Lanes32) : IO Unit := do
   emit "mul_epu32" (toLanes32 (mulEpu32 a b))
   emit "mul_epi32" (toLanes32 (mulEpi32 a b))
   emit "movehdup_ps" (movehdupPs a)
+  emit "mask_movehdup_ps" (maskMoveHighDupPs a mask32 b)
+  emit "mask_moveldup_ps" (maskMoveLowDupPs a mask32 b)
   emit "mask_blend_epi32" (maskBlendEpi32 mask32 a b)
   emit "mask_add_epi32" (maskAddEpi32 c mask32 a b)
   emit "mask_sub_epi32" (maskSubEpi32 c mask32 a b)

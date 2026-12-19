@@ -57,8 +57,8 @@ def PackedRecipeKind.avx512Instructions : PackedRecipeKind → List String
   | .interleave => ["permutex2var_epi32"]
 
 def PackedRecipeKind.mersenneAvx512Instructions : PackedRecipeKind → List String
-  | .mul | .square => ["add_epi32", "and_epi32", "mask_blend_epi32", "min_epu32", "movehdup_ps",
-      "mul_epu32", "slli_epi64_31", "srli_epi64_31", "sub_epi32"]
+  | .mul | .square => ["add_epi32", "mask_movehdup_ps", "mask_moveldup_ps", "min_epu32",
+      "movehdup_ps", "mul_epu32", "srli_epi32_1", "srli_epi64_31", "sub_epi32"]
   | kind => kind.avx512Instructions
 
 def PackedRecipeKind.goldilocksAvx2Instructions : PackedRecipeKind → List String
@@ -336,14 +336,14 @@ theorem mersenneAvx512_correct : ∀ kind, mersenneAvx512Correct kind
     obtain ⟨upper, j, rfl⟩ := AVX512Field31.everyLane i
     change Mersenne31.Equivalent
       (AVX512Field31.half32 upper (AVX512Field31.mersenneMul a b) j).toNat _
-    rw [AVX512Field31.mersenneMul_half]
+    rw [AVX512Field31.mersenneMul_half _ _ _ ha]
     exact Mersenne31.AVX2.mul_equivalent (AVX512Field31.half32 upper a)
       (AVX512Field31.half32 upper b) j (fun k => ha (AVX512Field31.join32 upper k)) hb
   | .square => fun a i ha => by
     obtain ⟨upper, j, rfl⟩ := AVX512Field31.everyLane i
     change Mersenne31.Equivalent
       (AVX512Field31.half32 upper (AVX512Field31.mersenneMul a a) j).toNat _
-    rw [AVX512Field31.mersenneMul_half]
+    rw [AVX512Field31.mersenneMul_half _ _ _ ha]
     exact Mersenne31.AVX2.square_equivalent (AVX512Field31.half32 upper a) j
       (fun k => ha (AVX512Field31.join32 upper k))
   | .halve => fun a i ha => by

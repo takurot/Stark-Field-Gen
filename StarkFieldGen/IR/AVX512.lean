@@ -46,6 +46,12 @@ def movehdupPs (a : Lanes32) : Lanes32 := fun i =>
 def maskBlendEpi32 (k : Mask32) (a b : Lanes32) : Lanes32 :=
   fun i => if k.getLsbD i.val then b i else a i
 
+def maskMoveLowDupPs (src : Lanes32) (k : Mask32) (a : Lanes32) : Lanes32 :=
+  maskBlendEpi32 k src (fun i => a (even ⟨i.val / 2, by omega⟩))
+
+def maskMoveHighDupPs (src : Lanes32) (k : Mask32) (a : Lanes32) : Lanes32 :=
+  maskBlendEpi32 k src (movehdupPs a)
+
 def maskAddEpi32 (src : Lanes32) (k : Mask32) (a b : Lanes32) : Lanes32 :=
   maskBlendEpi32 k src (addEpi32 a b)
 
