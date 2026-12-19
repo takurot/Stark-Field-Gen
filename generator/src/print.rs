@@ -585,7 +585,28 @@ fn lockfile(
     goldilocks: bool,
 ) -> String {
     let template = if goldilocks {
-        include_str!("../templates/goldilocks/Cargo.lock").to_owned()
+        BABYBEAR_LOCK
+            .split("\n[[package]]\n")
+            .filter(|section| {
+                !section.starts_with("name = \"p3-baby-bear\"\n")
+                    && !section.starts_with("name = \"p3-monty-31\"\n")
+            })
+            .flat_map(|section| {
+                let extra = section
+                    .starts_with("name = \"p3-matrix\"\n")
+                    .then(|| include_str!("../templates/goldilocks/lock-entry.toml").to_owned());
+                let section = if section.starts_with("name = \"sfg-generated-package\"\n") {
+                    section.replace(" \"p3-baby-bear\",\n", "").replace(
+                        " \"p3-field-testing\",\n",
+                        " \"p3-field-testing\",\n \"p3-goldilocks\",\n",
+                    )
+                } else {
+                    section.to_owned()
+                };
+                extra.into_iter().chain([section])
+            })
+            .collect::<Vec<_>>()
+            .join("\n[[package]]\n")
     } else if mersenne31 {
         BABYBEAR_LOCK
             .split("\n[[package]]\n")
