@@ -166,7 +166,8 @@ fn approved_packing(
             let backend = match arch {
                 Architecture::Avx2 => Backend::Avx2,
                 Architecture::Neon => Backend::Neon,
-                Architecture::Avx512 | Architecture::Fallback => return None,
+                Architecture::Avx512 => Backend::Avx512,
+                Architecture::Fallback => return None,
             };
             let instructions: Vec<_> = collated
                 .iter()

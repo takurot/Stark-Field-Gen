@@ -29,6 +29,7 @@ def Rep.name : Rep → String
 def Backend.name : Backend → String
   | .scalar => "scalar"
   | .avx2 => "avx2"
+  | .avx512 => "avx512"
   | .neon => "neon"
 
 def OpKind.name : OpKind → String
@@ -103,8 +104,10 @@ private def codeJson (backend : Backend) : CertifiedCode → String
       ("modulus", hexNat code.p),
       ("mu", hexNat code.mu)]).compress
   | .mersennePacked kind =>
-    let instructions := if backend == .avx2 then kind.mersenneAvx2Instructions
-      else kind.mersenneNeonInstructions
+    let instructions := match backend with
+      | .avx2 => kind.mersenneAvx2Instructions
+      | .avx512 => kind.mersenneAvx512Instructions
+      | _ => kind.mersenneNeonInstructions
     (Json.mkObj [
       ("format", "sfg-packed-recipe"),
       ("version", Lean.toJson (1 : Nat)),
@@ -119,8 +122,12 @@ private def codeJson (backend : Backend) : CertifiedCode → String
       ("backend", backend.name),
       ("kind", kind.name),
       ("modulus", hexNat Goldilocks.p),
-      ("instructions", Lean.toJson kind.goldilocksAvx2Instructions)]).compress
+      ("instructions", Lean.toJson (match backend with
+        | .avx512 => kind.goldilocksAvx512Instructions
+        | .neon => kind.goldilocksNeonInstructions
+        | _ => kind.goldilocksAvx2Instructions))]).compress
   | .avx2Recipe code => packedJson "avx2" code code.kind.avx2Instructions
+  | .avx512Recipe code => packedJson "avx512" code code.kind.avx512Instructions
   | .neonRecipe code => packedJson "neon" code code.kind.neonInstructions
 
 def entryJson (e : CertEntry) (irDigest : String) : Json :=

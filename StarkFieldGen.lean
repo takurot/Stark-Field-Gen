@@ -2,6 +2,7 @@ import StarkFieldGen.IR.Syntax
 import StarkFieldGen.IR.Semantics
 import StarkFieldGen.IR.Check
 import StarkFieldGen.IR.AVX2
+import StarkFieldGen.IR.AVX512
 import StarkFieldGen.IR.NEON
 import StarkFieldGen.Field.Monty
 import StarkFieldGen.Field.PowMod
@@ -15,7 +16,10 @@ import StarkFieldGen.Ops.MontyConvert
 import StarkFieldGen.Ops.MontyPower
 import StarkFieldGen.Ops.AVX2Monty
 import StarkFieldGen.Ops.AVX2ScalarAgreement
+import StarkFieldGen.Ops.AVX512Field31
 import StarkFieldGen.Ops.GoldilocksAVX2
+import StarkFieldGen.Ops.GoldilocksAVX512
+import StarkFieldGen.Ops.GoldilocksNEON
 import StarkFieldGen.Ops.NEONMonty
 import StarkFieldGen.Ops.NEONScalarAgreement
 import StarkFieldGen.Ops.Interleave

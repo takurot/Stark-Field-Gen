@@ -71,22 +71,19 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
         ));
     }
     let architectures = &config.targets.architectures;
-    if config.field.modulus == GOLDILOCKS_MODULUS
-        && (architectures
-            .iter()
-            .any(|arch| !matches!(arch, Architecture::Fallback | Architecture::Avx2))
-            || config.integrations.generate_benches)
-    {
+    if config.field.modulus == GOLDILOCKS_MODULUS && config.integrations.generate_benches {
         return Err(Error::verification(
-            "Goldilocks supports fallback and AVX2 packing, with benchmark generation pending",
+            "Goldilocks benchmark generation is pending",
         ));
     }
 
-    let supports_packing = architectures.contains(&Architecture::Fallback)
-        && !architectures.contains(&Architecture::Avx512);
-    if architectures != &[Architecture::Fallback] && !supports_packing {
+    if !config
+        .targets
+        .architectures
+        .contains(&Architecture::Fallback)
+    {
         return Err(Error::verification(
-            "only fallback has certificates for targets.architectures",
+            "targets.architectures must include fallback",
         ));
     }
     Ok(())
@@ -211,23 +208,29 @@ fn read_verified(
     config: &[u8],
 ) -> Result<(Verified, Vec<u8>), Error> {
     let input = std::str::from_utf8(config).map_err(Error::config)?;
-    let modulus = Config::parse(input).map_err(Error::config)?.field.modulus;
+    let parsed = Config::parse(input).map_err(Error::config)?;
+    let modulus = parsed.field.modulus;
+    let avx512 = parsed.targets.architectures.contains(&Architecture::Avx512);
+    let enabled = |req: &&stark_field_gen::manifest::Requirement| req.backend != "avx512" || avx512;
     let required: Vec<_> = if modulus == GOLDILOCKS_MODULUS {
         GOLDILOCKS_SCALAR
             .iter()
             .chain(GOLDILOCKS_PACKED)
+            .filter(enabled)
             .copied()
             .collect()
     } else if modulus == MERSENNE31_MODULUS {
         MERSENNE31_SCALAR
             .iter()
             .chain(MERSENNE31_PACKED)
+            .filter(enabled)
             .copied()
             .collect()
     } else {
         BABYBEAR_SCALAR
             .iter()
             .chain(BABYBEAR_PACKED)
+            .filter(enabled)
             .map(|requirement| requirement.with_modulus(modulus))
             .collect()
     };

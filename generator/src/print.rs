@@ -878,18 +878,8 @@ pub fn print_goldilocks_packing(
         ),
     ];
     if let Some(build) = build {
-        let mut module = String::new();
-        for op in collated.iter().filter(|op| op.required.backend == "avx2") {
-            write_packed_certificate(&mut module, op);
-        }
-        module.push_str(include_str!("../templates/goldilocks/avx2.rs"));
         files.extend([
             ("build.rs", build),
-            ("src/packing_avx2.rs", module),
-            (
-                "src/avx2_intrinsics.rs",
-                include_str!("../templates/goldilocks/avx2_intrinsics.rs").into(),
-            ),
             ("src/packed_ops.rs", backend::PACKED_OPS.into()),
             (
                 "src/plonky3_packed.rs",
@@ -906,6 +896,38 @@ pub fn print_goldilocks_packing(
                 include_str!("../templates/goldilocks/packed_tests.rs").into(),
             ),
         ]);
+    }
+    for approved in backends {
+        let backend = approved.backend();
+        let (path, source) = match backend {
+            backend::Backend::Avx2 => {
+                files.push((
+                    "src/avx2_intrinsics.rs",
+                    include_str!("../templates/goldilocks/avx2_intrinsics.rs").into(),
+                ));
+                (
+                    "src/packing_avx2.rs",
+                    include_str!("../templates/goldilocks/avx2.rs"),
+                )
+            }
+            backend::Backend::Avx512 => (
+                "src/packing_avx512.rs",
+                include_str!("../templates/goldilocks/avx512.rs"),
+            ),
+            backend::Backend::Neon => (
+                "src/packing_neon.rs",
+                include_str!("../templates/goldilocks/neon.rs"),
+            ),
+        };
+        let mut module = String::new();
+        for op in collated
+            .iter()
+            .filter(|op| op.required.backend == backend.name())
+        {
+            write_packed_certificate(&mut module, op);
+        }
+        module.push_str(source);
+        files.push((path, module));
     }
     files
 }
@@ -928,6 +950,13 @@ fn print_native_packing(
     for packed in backends {
         let backend = packed.backend();
         let path = match backend {
+            backend::Backend::Avx512 => {
+                files.push((
+                    "src/avx512_common.rs",
+                    include_str!("../templates/babybear/avx512_common.rs").into(),
+                ));
+                "src/packing_avx512.rs"
+            }
             backend::Backend::Avx2 => "src/packing_avx2.rs",
             backend::Backend::Neon => "src/packing_neon.rs",
         };

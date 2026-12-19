@@ -5,12 +5,12 @@ mod packed_tests {
     use super::*;
     use crate::{as_canonical_u64, packing::Goldilocks};
 
-    fn words(value: Packed) -> [u64; 4] {
+    fn words(value: Packed) -> [u64; Packed::WIDTH] {
         core::array::from_fn(|i| value.as_slice()[i].to_raw())
     }
 
     #[test]
-    fn avx2_arithmetic_matches_scalar() {
+    fn arithmetic_matches_scalar() {
         let edges = [
             0,
             1,
@@ -22,8 +22,9 @@ mod packed_tests {
             1 << 63,
             u64::MAX,
         ];
-        let pack = |words: [u64; 4]| Packed::from_fn(|i| Goldilocks::from_raw(words[i]));
-        let check = |left: [u64; 4], right: [u64; 4]| {
+        let pack =
+            |words: [u64; Packed::WIDTH]| Packed::from_fn(|i| Goldilocks::from_raw(words[i]));
+        let check = |left: [u64; Packed::WIDTH], right: [u64; Packed::WIDTH]| {
             let a = pack(left);
             let b = pack(right);
             for (packed, scalar) in [
@@ -32,7 +33,7 @@ mod packed_tests {
                 (mul(a, b), crate::mul),
             ] {
                 let output = words(packed);
-                for i in 0..4 {
+                for i in 0..Packed::WIDTH {
                     assert_eq!(
                         as_canonical_u64(output[i]),
                         as_canonical_u64(scalar(left[i], right[i]))
@@ -45,7 +46,7 @@ mod packed_tests {
                 (halve(a), crate::halve),
             ] {
                 let output = words(packed);
-                for i in 0..4 {
+                for i in 0..Packed::WIDTH {
                     assert_eq!(
                         as_canonical_u64(output[i]),
                         as_canonical_u64(scalar(left[i]))
@@ -77,15 +78,15 @@ mod packed_tests {
     }
 
     #[test]
-    fn avx2_interleave_matches_the_block_transpose() {
+    fn interleave_matches_the_block_transpose() {
         let a = Packed::from_fn(|i| Goldilocks::from_raw(u64::MAX - i as u64));
         let b = Packed::from_fn(|i| Goldilocks::from_raw((i as u64) << 36));
-        for block in [1, 2, 4] {
+        for block in (1..=Packed::WIDTH).filter(|block| Packed::WIDTH % block == 0) {
             let (first, second) = interleave(a, b, block);
             let left = words(a);
             let right = words(b);
             let mut expected = [left, right];
-            if block < 4 {
+            if block < Packed::WIDTH {
                 for (k, (ac, bc)) in left
                     .chunks_exact(block)
                     .zip(right.chunks_exact(block))
@@ -98,7 +99,7 @@ mod packed_tests {
             }
             assert_eq!([words(first), words(second)], expected);
         }
-        for block in [0, 3, 5, usize::MAX] {
+        for block in [0, 3, Packed::WIDTH + 1, usize::MAX] {
             assert!(std::panic::catch_unwind(|| interleave(a, b, block)).is_err());
         }
     }
