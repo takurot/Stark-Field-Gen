@@ -1,5 +1,5 @@
 use core::array;
-use core::iter::{self, Product, Sum};
+use core::iter::{Product, Sum};
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 use num_bigint::BigUint;
