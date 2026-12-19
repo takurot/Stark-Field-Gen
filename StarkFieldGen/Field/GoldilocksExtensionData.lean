@@ -16,7 +16,7 @@ def degreeTwoData : ExtensionData 2 7 where
   twoAdicity_exact := by decide
   highTwoAdic_order := by
     intro i
-    have h : i = 0 := Fin.ext (by have := i.isLt; omega)
+    have h : i = 0 := Fin.eq_zero i
     subst i
     exact binomial_two_adic33
 
