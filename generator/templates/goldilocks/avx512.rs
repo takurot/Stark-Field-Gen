@@ -1,0 +1,136 @@
+use core::arch::x86_64::*;
+
+use super::PackedAvx512 as Packed;
+use crate::MODULUS;
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn add_impl(a: __m512i, b: __m512i) -> __m512i {
+    let epsilon = _mm512_set1_epi64(i64::from(u32::MAX));
+    let zero = _mm512_setzero_si512();
+    let sum = _mm512_add_epi64(a, b);
+    let fix = _mm512_mask_add_epi64(zero, _mm512_cmplt_epu64_mask(sum, a), zero, epsilon);
+    let corrected = _mm512_add_epi64(sum, fix);
+    _mm512_mask_add_epi64(
+        corrected,
+        _mm512_cmplt_epu64_mask(corrected, sum),
+        corrected,
+        epsilon,
+    )
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn sub_impl(a: __m512i, b: __m512i) -> __m512i {
+    let epsilon = _mm512_set1_epi64(i64::from(u32::MAX));
+    let zero = _mm512_setzero_si512();
+    let diff = _mm512_sub_epi64(a, b);
+    let fix = _mm512_mask_add_epi64(zero, _mm512_cmplt_epu64_mask(a, b), zero, epsilon);
+    let corrected = _mm512_sub_epi64(diff, fix);
+    _mm512_mask_sub_epi64(
+        corrected,
+        _mm512_cmplt_epu64_mask(diff, fix),
+        corrected,
+        epsilon,
+    )
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn neg_impl(a: __m512i) -> __m512i {
+    sub_impl(_mm512_setzero_si512(), a)
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn wide_product(a: __m512i, b: __m512i) -> (__m512i, __m512i) {
+    let low_mask = _mm512_set1_epi64(i64::from(u32::MAX));
+    let ah = _mm512_srli_epi64::<32>(a);
+    let bh = _mm512_srli_epi64::<32>(b);
+    let ll = _mm512_mul_epu32(a, b);
+    let lh = _mm512_mul_epu32(a, bh);
+    let hl = _mm512_mul_epu32(ah, b);
+    let hh = _mm512_mul_epu32(ah, bh);
+    let middle = _mm512_add_epi64(
+        _mm512_srli_epi64::<32>(ll),
+        _mm512_add_epi64(
+            _mm512_and_epi64(lh, low_mask),
+            _mm512_and_epi64(hl, low_mask),
+        ),
+    );
+    let low = _mm512_add_epi64(
+        _mm512_and_epi64(ll, low_mask),
+        _mm512_slli_epi64::<32>(middle),
+    );
+    let high = _mm512_add_epi64(
+        hh,
+        _mm512_add_epi64(
+            _mm512_srli_epi64::<32>(lh),
+            _mm512_add_epi64(_mm512_srli_epi64::<32>(hl), _mm512_srli_epi64::<32>(middle)),
+        ),
+    );
+    (low, high)
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn mul_impl(a: __m512i, b: __m512i) -> __m512i {
+    let (lo, hi) = wide_product(a, b);
+    let high_limb = _mm512_srli_epi64::<32>(hi);
+    let low_limb = _mm512_and_epi64(hi, _mm512_set1_epi64(i64::from(u32::MAX)));
+    let folded = _mm512_sub_epi64(_mm512_slli_epi64::<32>(low_limb), low_limb);
+    add_impl(sub_impl(lo, high_limb), folded)
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn halve_impl(a: __m512i) -> __m512i {
+    let half = _mm512_srli_epi64::<1>(a);
+    let odd = _mm512_test_epi64_mask(a, _mm512_set1_epi64(1));
+    _mm512_mask_add_epi64(half, odd, half, _mm512_set1_epi64((MODULUS / 2 + 1) as i64))
+}
+
+const fn interleave_indices(block: usize, second: bool) -> [u64; 8] {
+    let mut output = [0; 8];
+    let mut lane = 0;
+    while lane < output.len() {
+        let block_index = lane / block;
+        let source_lane = (2 * (block_index / 2) + second as usize) * block + lane % block;
+        let input_offset = if block_index % 2 == 0 { 0 } else { 8 };
+        output[lane] = (input_offset + source_lane) as u64;
+        lane += 1;
+    }
+    output
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn interleave_block<const BLOCK: usize>(a: __m512i, b: __m512i) -> (__m512i, __m512i) {
+    const { assert!(BLOCK == 1 || BLOCK == 2 || BLOCK == 4) }
+    // SAFETY: Both index arrays and __m512i contain exactly 512 initialized bits.
+    let first = unsafe { core::mem::transmute(const { interleave_indices(BLOCK, false) }) };
+    let second = unsafe { core::mem::transmute(const { interleave_indices(BLOCK, true) }) };
+    (
+        _mm512_permutex2var_epi64(a, first, b),
+        _mm512_permutex2var_epi64(a, second, b),
+    )
+}
+
+#[target_feature(enable = "avx512f")]
+fn interleave_impl(a: __m512i, b: __m512i, block: usize) -> (__m512i, __m512i) {
+    match block {
+        1 => interleave_block::<1>(a, b),
+        2 => interleave_block::<2>(a, b),
+        4 => interleave_block::<4>(a, b),
+        8 => (a, b),
+        _ => panic!("unsupported block length"),
+    }
+}
+
+include!("packed_ops.rs");
+
+#[cfg(test)]
+include!("packed_tests.rs");
+
+#[cfg(feature = "plonky3")]
+include!("plonky3_packed.rs");

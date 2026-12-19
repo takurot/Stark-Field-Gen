@@ -1,0 +1,230 @@
+import StarkFieldGen.IR.AVX512
+import StarkFieldGen.Ops.GoldilocksAVX2
+
+namespace StarkFieldGen.Goldilocks.AVX512
+
+open IR.AVX512
+
+private def splat (n : ℕ) : Lanes64 := fun _ => BitVec.ofNat 64 n
+
+private def maskedConstant (mask : Mask64) (value : ℕ) : Lanes64 :=
+  maskAddEpi64 (splat 0) mask (splat 0) (splat value)
+
+def add (a b : Lanes64) : Lanes64 :=
+  let sum := addEpi64 a b
+  let fix := maskedConstant (cmpltEpu64Mask sum a) epsilon
+  let t := addEpi64 sum fix
+  maskAddEpi64 t (cmpltEpu64Mask t sum) t (splat epsilon)
+
+def sub (a b : Lanes64) : Lanes64 :=
+  let diff := subEpi64 a b
+  let fix := maskedConstant (cmpltEpu64Mask a b) epsilon
+  let t := subEpi64 diff fix
+  maskSubEpi64 t (cmpltEpu64Mask diff fix) t (splat epsilon)
+
+def neg (a : Lanes64) : Lanes64 := sub (splat 0) a
+
+private def mul32 (a b : Lanes64) : Lanes64 := mulEpu32 (toLanes32 a) (toLanes32 b)
+private def andLow (a : Lanes64) : Lanes64 := andEpi64 a (splat epsilon)
+
+private def wideProduct (a b : Lanes64) : Lanes64 × Lanes64 :=
+  let upperA := srliEpi64 32 a
+  let upperB := srliEpi64 32 b
+  let ll := mul32 a b
+  let lh := mul32 a upperB
+  let hl := mul32 upperA b
+  let hh := mul32 upperA upperB
+  let middle := addEpi64 (srliEpi64 32 ll) (addEpi64 (andLow lh) (andLow hl))
+  (addEpi64 (andLow ll) (slliEpi64 32 middle),
+    addEpi64 hh (addEpi64 (srliEpi64 32 lh)
+      (addEpi64 (srliEpi64 32 hl) (srliEpi64 32 middle))))
+
+def mul (a b : Lanes64) : Lanes64 :=
+  let (lo, hi) := wideProduct a b
+  let lowLimb := andLow hi
+  add (sub lo (srliEpi64 32 hi)) (subEpi64 (slliEpi64 32 lowLimb) lowLimb)
+
+def square (a : Lanes64) : Lanes64 := mul a a
+
+def halve (a : Lanes64) : Lanes64 :=
+  let half := srliEpi64 1 a
+  maskAddEpi64 half (testEpi64Mask a (splat 1)) half (splat ((p + 1) / 2))
+
+private def interleaveIndex (block : ℕ) (second : Bool) : Lanes64 := fun i =>
+  let source := Interleave.source 8 block second i.val
+  BitVec.ofNat 64 ((if source.1 then 8 else 0) + source.2)
+
+def interleave (a b : Lanes64) : ℕ → Option (Lanes64 × Lanes64)
+  | 1 => some (permutex2varEpi64 a (interleaveIndex 1 false) b,
+      permutex2varEpi64 a (interleaveIndex 1 true) b)
+  | 2 => some (permutex2varEpi64 a (interleaveIndex 2 false) b,
+      permutex2varEpi64 a (interleaveIndex 2 true) b)
+  | 4 => some (permutex2varEpi64 a (interleaveIndex 4 false) b,
+      permutex2varEpi64 a (interleaveIndex 4 true) b)
+  | 8 => some (a, b)
+  | _ => none
+
+private def join (upper : Bool) (i : Fin 4) : Fin 8 :=
+  ⟨(if upper then 4 else 0) + i.val, by cases upper <;> simp <;> omega⟩
+
+private def half (upper : Bool) (a : Lanes64) : IR.AVX2.Lanes64 :=
+  fun i => a (join upper i)
+
+private theorem everyLane (i : Fin 8) : ∃ upper j, join upper j = i := by
+  let j : Fin 4 := ⟨i.val % 4, Nat.mod_lt _ (by decide)⟩
+  refine ⟨decide (4 ≤ i.val), j, Fin.ext ?_⟩
+  have hi := i.isLt
+  simp only [join, j, decide_eq_true_eq]
+  split <;> omega
+
+private theorem mask_lane {n : Nat} (f : Fin n → Bool) (i : Fin n) :
+    (maskOfFn f).getLsbD i.val = f i := by
+  simp only [maskOfFn, BitVec.getLsbD_cast, BitVec.getLsbD_ofBoolListLE,
+    List.getD_eq_getElem?_getD, List.getElem?_ofFn, dite_eq_left i.isLt, Option.getD_some]
+
+private theorem half_addWord (k : Bool) (a b : Lanes64) :
+    half k (addEpi64 a b) = IR.AVX2.addEpi64 (half k a) (half k b) := rfl
+
+private theorem half_subWord (k : Bool) (a b : Lanes64) :
+    half k (subEpi64 a b) = IR.AVX2.subEpi64 (half k a) (half k b) := rfl
+
+private theorem half_left (k : Bool) (n : ℕ) (a : Lanes64) :
+    half k (slliEpi64 n a) = IR.AVX2.slliEpi64 n (half k a) := rfl
+
+private theorem half_right (k : Bool) (n : ℕ) (a : Lanes64) :
+    half k (srliEpi64 n a) = IR.AVX2.srliEpi64 n (half k a) := rfl
+
+private theorem half_andLow (k : Bool) (a : Lanes64) :
+    half k (andLow a) = IR.AVX2.andMask32 (half k a) := rfl
+
+private theorem half_mul32 (k : Bool) (a b : Lanes64) :
+    half k (mul32 a b) = IR.AVX2.mulEpu32
+      (IR.AVX2.toLanes32 (half k a)) (IR.AVX2.toLanes32 (half k b)) := by
+  funext i
+  cases k <;> fin_cases i <;> rfl
+
+private theorem half_wide (k : Bool) (a b : Lanes64) :
+    (half k (wideProduct a b).1, half k (wideProduct a b).2) =
+      IR.AVX2.mulWideEpu64 (half k a) (half k b) := by
+  simp only [wideProduct, IR.AVX2.mulWideEpu64, half_addWord, half_left, half_right,
+    half_andLow, half_mul32]
+
+private theorem half_masked (k : Bool) (a b : Lanes64) (e : ℕ) :
+    half k (maskedConstant (cmpltEpu64Mask a b) e) =
+      IR.AVX2.andEpi64 (IR.AVX2.cmpltEpu64 (half k a) (half k b)) (fun _ => BitVec.ofNat 64 e) := by
+  funext i
+  simp only [maskedConstant, half, maskAddEpi64, cmpltEpu64Mask, mask_lane, splat, BitVec.zero_add,
+    IR.AVX2.andEpi64, AVX2.compareMask, BitVec.ult_eq_decide, decide_eq_true_eq]
+  by_cases h : (a (join k i)).toNat < (b (join k i)).toNat
+  · simp only [h, ite_true]
+    change BitVec.ofNat 64 e = BitVec.allOnes 64 &&& BitVec.ofNat 64 e
+    exact BitVec.allOnes_and.symm
+  · simp only [h, ite_false]
+    change 0#64 = 0#64 &&& BitVec.ofNat 64 e
+    exact BitVec.zero_and.symm
+
+private theorem masked_add (a c d : Lanes64) (v : ℕ) :
+    maskAddEpi64 a (cmpltEpu64Mask c d) a (splat v) =
+      addEpi64 a (maskedConstant (cmpltEpu64Mask c d) v) := by
+  funext i
+  simp only [maskAddEpi64, maskedConstant, splat, BitVec.zero_add, addEpi64]
+  split <;> simp
+
+private theorem masked_sub (a c d : Lanes64) (v : ℕ) :
+    maskSubEpi64 a (cmpltEpu64Mask c d) a (splat v) =
+      subEpi64 a (maskedConstant (cmpltEpu64Mask c d) v) := by
+  funext i
+  simp only [maskSubEpi64, maskAddEpi64, maskedConstant, splat, BitVec.zero_add, subEpi64]
+  split <;> simp
+
+private theorem half_add (k : Bool) (a b : Lanes64) :
+    half k (add a b) = AVX2.add (half k a) (half k b) := by
+  simp only [add, masked_add, half_addWord, half_masked]
+  rfl
+
+private theorem half_sub (k : Bool) (a b : Lanes64) :
+    half k (sub a b) = AVX2.sub (half k a) (half k b) := by
+  simp only [sub, masked_sub, half_subWord, half_masked]
+  rfl
+
+private theorem half_mul (k : Bool) (a b : Lanes64) :
+    half k (mul a b) = AVX2.mul (half k a) (half k b) := by
+  have lo := congrArg Prod.fst (half_wide k a b)
+  have hi := congrArg Prod.snd (half_wide k a b)
+  simp only [mul, half_add, half_sub, half_right, half_left, half_andLow, half_subWord] at *
+  rw [lo, hi]
+  rfl
+
+theorem add_equivalent (a b : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (add a b i).toNat (Goldilocks.add (a i).toNat (b i).toNat) := by
+  obtain ⟨k, j, rfl⟩ := everyLane i
+  change AVX2.Equivalent (half k (add a b) j).toNat _
+  rw [half_add]
+  exact AVX2.add_equivalent (half k a) (half k b) j
+
+theorem sub_equivalent (a b : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (sub a b i).toNat (Goldilocks.sub (a i).toNat (b i).toNat) := by
+  obtain ⟨k, j, rfl⟩ := everyLane i
+  change AVX2.Equivalent (half k (sub a b) j).toNat _
+  rw [half_sub]
+  exact AVX2.sub_equivalent (half k a) (half k b) j
+
+theorem neg_equivalent (a : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (neg a i).toNat (Goldilocks.neg (a i).toNat) :=
+  sub_equivalent (splat 0) a i
+
+theorem mul_equivalent (a b : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (mul a b i).toNat (Goldilocks.mul (a i).toNat (b i).toNat) := by
+  obtain ⟨k, j, rfl⟩ := everyLane i
+  change AVX2.Equivalent (half k (mul a b) j).toNat _
+  rw [half_mul]
+  exact AVX2.mul_equivalent (half k a) (half k b) j
+
+theorem square_equivalent (a : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (square a i).toNat (Goldilocks.square (a i).toNat) :=
+  mul_equivalent a a i
+
+theorem halve_equivalent (a : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (halve a i).toNat (Goldilocks.halve (a i).toNat) := by
+  have ha := (a i).isLt
+  have hlimit : ((p + 1) / 2) < 2 ^ 64 := by decide
+  have hparity : ((a i) &&& BitVec.ofNat 64 1).toNat = (a i).toNat % 2 := by simp
+  have htest : ((a i) &&& BitVec.ofNat 64 1) ≠ 0 ↔ (a i).toNat % 2 ≠ 0 := by
+    apply not_congr
+    rw [← hparity]
+    exact ⟨fun h => by simp [h], fun h => BitVec.eq_of_toNat_eq (by simpa using h)⟩
+  have hhalf : (a i >>> (1 : ℕ)).toNat = (a i).toNat / 2 := by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have hword : (halve a i).toNat = Goldilocks.halve (a i).toNat := by
+    simp only [halve, maskAddEpi64, testEpi64Mask, mask_lane, splat, bne_iff_ne, htest,
+      srliEpi64, Goldilocks.halve]
+    by_cases even : (a i).toNat % 2 = 0
+    · rw [ite_eq_right (not_not_intro even), hhalf, even, Nat.zero_mul, Nat.add_zero]
+    · have bound := Nat.mod_lt (a i).toNat (by decide : 0 < 2)
+      have odd : (a i).toNat % 2 = 1 := by omega
+      rw [ite_eq_left even, BitVec.toNat_add, hhalf, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt hlimit, odd, Nat.one_mul]
+      have valid := (halve_correct ha).1
+      change Goldilocks.halve (a i).toNat < 2 ^ 64 at valid
+      exact Nat.mod_eq_of_lt (by simpa only [Goldilocks.halve, odd, Nat.one_mul] using valid)
+  rw [hword]
+  have hv := (halve_correct (a i).isLt).1
+  exact ⟨hv, hv, rfl⟩
+
+theorem interleave_correct (a b : Lanes64) (k : ℕ) :
+    (Interleave.validBlock 8 k →
+      interleave a b k = some (Interleave.reference k a b false, Interleave.reference k a b true)) ∧
+    (¬Interleave.validBlock 8 k → interleave a b k = none) := by
+  refine ⟨?_, ?_⟩
+  · intro hk
+    have hbound := Nat.le_of_dvd (by decide : 0 < 8) hk.2
+    have blocks : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8 :=
+      (by decide : ∀ i : Fin 9, 0 < i.val ∧ i.val ∣ 8 →
+        i.val = 1 ∨ i.val = 2 ∨ i.val = 4 ∨ i.val = 8) ⟨k, by omega⟩ hk
+    rcases blocks with rfl | rfl | rfl | rfl <;>
+      apply congrArg some <;> apply Prod.ext <;> funext i <;> fin_cases i <;> rfl
+  · intro invalid
+    unfold interleave
+    split <;> first | rfl | exact (invalid (by unfold Interleave.validBlock; decide)).elim
+
+end StarkFieldGen.Goldilocks.AVX512

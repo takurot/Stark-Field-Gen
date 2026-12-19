@@ -6,8 +6,8 @@ fn offset_slice_and_interleave_match_the_pinned_packing() {
     type UpstreamPacking = <Upstream as Field>::Packing;
     let width = Packing::WIDTH;
     #[repr(align(64))]
-    struct Aligned([__sfg_field; 9]);
-    let mut buffer = Aligned([__sfg_field::ZERO; 9]);
+    struct Aligned([__sfg_field; 17]);
+    let mut buffer = Aligned([__sfg_field::ZERO; 17]);
     let cells = &mut buffer.0[1..=width];
     let packed = <Packing as PackedValue>::from_slice_mut(cells);
     for (i, lane) in packed.as_slice_mut().iter_mut().enumerate() {
