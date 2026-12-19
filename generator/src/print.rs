@@ -519,7 +519,12 @@ pub fn print_package(
     let koala_bear = collated
         .first()
         .is_some_and(|op| op.required.modulus == KOALABEAR_MODULUS);
-    let cargo_toml = if mersenne31 {
+    let goldilocks = collated
+        .first()
+        .is_some_and(|op| op.required.modulus == GOLDILOCKS_MODULUS);
+    let cargo_toml = if goldilocks {
+        BABYBEAR_TOML.replace("p3-baby-bear =", "p3-goldilocks =")
+    } else if mersenne31 {
         BABYBEAR_TOML.replace("p3-baby-bear =", "p3-mersenne-31 =")
     } else if koala_bear {
         BABYBEAR_TOML.replace("p3-baby-bear =", "p3-koala-bear =")
@@ -528,7 +533,7 @@ pub fn print_package(
     };
     let cargo_toml = package_metadata(&cargo_toml, name, version)
         .replace("edition = \"2021\"", &format!("edition = \"{edition}\""));
-    let cargo_lock = lockfile(name, version, koala_bear, mersenne31);
+    let cargo_lock = lockfile(name, version, koala_bear, mersenne31, goldilocks);
     vec![
         ("Cargo.toml", cargo_toml),
         ("Cargo.lock", cargo_lock),
@@ -537,10 +542,7 @@ pub fn print_package(
             "src/tests.rs",
             if mersenne31 {
                 include_str!("../templates/mersenne31/tests.rs").to_owned()
-            } else if collated
-                .first()
-                .is_some_and(|op| op.required.modulus == GOLDILOCKS_MODULUS)
-            {
+            } else if goldilocks {
                 include_str!("../templates/goldilocks/tests.rs").to_owned()
             } else {
                 montgomery_mul_tests(koala_bear)
@@ -575,8 +577,16 @@ fn package_metadata(template: &str, name: &str, version: &str) -> String {
     )
 }
 
-fn lockfile(name: &str, version: &str, koala_bear: bool, mersenne31: bool) -> String {
-    let template = if mersenne31 {
+fn lockfile(
+    name: &str,
+    version: &str,
+    koala_bear: bool,
+    mersenne31: bool,
+    goldilocks: bool,
+) -> String {
+    let template = if goldilocks {
+        include_str!("../templates/goldilocks/Cargo.lock").to_owned()
+    } else if mersenne31 {
         BABYBEAR_LOCK
             .split("\n[[package]]\n")
             .filter_map(|section| {
@@ -663,8 +673,11 @@ pub fn configure_features(toml: &mut String, integrations: &Integrations) {
 }
 
 fn print_plonky3_tests(body: &str, field: &str) -> String {
-    let packing =
+    let mut packing =
         include_str!("../templates/plonky3_packing_tests.rs").replace("__sfg_field", field);
+    if field == "Goldilocks" {
+        packing = packing.replace("u32", "u64");
+    }
     format!("{body}\n{packing}")
 }
 
@@ -791,6 +804,7 @@ pub fn print_mersenne_packing(
 pub fn print_goldilocks_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
+    extensions: &[BinomialExtension],
 ) -> Vec<(&'static str, String)> {
     let (selection, build) = backend::print_selection(backends, "Goldilocks", 64);
     let mut files = vec![
@@ -799,6 +813,48 @@ pub fn print_goldilocks_packing(
             include_str!("../templates/goldilocks/packing.rs").into(),
         ),
         ("src/packing_backend.rs", selection),
+        (
+            "src/traits.rs",
+            include_str!("../templates/goldilocks/traits.rs").into(),
+        ),
+        (
+            "src/plonky3.rs",
+            include_str!("../templates/goldilocks/plonky3.rs").into(),
+        ),
+        (
+            "src/plonky3_tests.rs",
+            print_plonky3_tests(
+                include_str!("../templates/goldilocks/plonky3_tests.rs"),
+                "Goldilocks",
+            ),
+        ),
+        ("src/extension_data.rs", print_extension_data(extensions)),
+        (
+            "src/plonky3_extension.rs",
+            include_str!("../templates/babybear/plonky3_extension.rs")
+                .replace("BabyBear", "Goldilocks")
+                .replace("u32", "u64"),
+        ),
+        (
+            "src/plonky3_extension_tests.rs",
+            include_str!("../templates/babybear/plonky3_extension_tests.rs")
+                .replace("BabyBear", "Goldilocks")
+                .replace("p3_baby_bear", "p3_goldilocks")
+                .replace("PrimeField32", "PrimeField64")
+                .replace(
+                    "a.to_montgomery() == b.to_unique_u32()",
+                    "a.as_canonical_u64() == b.as_canonical_u64()",
+                )
+                .replace(
+                    "compare_extension!(degree_four_matches_upstream, 4);",
+                    "compare_extension!(degree_two_matches_upstream, 2);",
+                )
+                .replace(
+                    "compare_extension!(degree_eight_matches_upstream, 8);
+",
+                    "",
+                ),
+        ),
     ];
     if let Some(build) = build {
         let mut module = String::new();
@@ -814,6 +870,16 @@ pub fn print_goldilocks_packing(
                 include_str!("../templates/goldilocks/avx2_intrinsics.rs").into(),
             ),
             ("src/packed_ops.rs", backend::PACKED_OPS.into()),
+            (
+                "src/plonky3_packed.rs",
+                include_str!("../templates/babybear/plonky3_packed.rs")
+                    .replace("BabyBear", "Goldilocks"),
+            ),
+            (
+                "src/plonky3_packed_extensions.rs",
+                include_str!("../templates/babybear/plonky3_packed_extensions.rs")
+                    .replace("BabyBear", "Goldilocks"),
+            ),
             (
                 "src/packed_tests.rs",
                 include_str!("../templates/goldilocks/packed_tests.rs").into(),

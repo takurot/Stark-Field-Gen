@@ -315,6 +315,8 @@ extern crate serde_json;
 "#;
         if config.field.modulus == MERSENNE31_MODULUS {
             lib.push_str(&externs.replace("p3_baby_bear", "p3_mersenne_31"));
+        } else if config.field.modulus == GOLDILOCKS_MODULUS {
+            lib.push_str(&externs.replace("p3_baby_bear", "p3_goldilocks"));
         } else {
             lib.push_str(externs);
         }
@@ -344,7 +346,7 @@ extern crate serde_json;
         );
         lib.push_str(&print_two_adic_constants(&constants, "u64"));
         lib.push_str("\npub mod packing;\n");
-        files.extend(print_goldilocks_packing(&approved, &ops));
+        files.extend(print_goldilocks_packing(&approved, &ops, &extensions));
     } else {
         lib.insert_str(
             0,
@@ -355,7 +357,7 @@ extern crate serde_json;
             "**WARNING: UNVERIFIED.** No Lean verification succeeded for this crate.\n\n",
         );
     }
-    if manifest.is_some() && config.field.modulus != GOLDILOCKS_MODULUS {
+    if manifest.is_some() {
         readme.push_str("\nThe optional `plonky3` feature exposes the packed value trait and requires `alloc`.\n");
     }
     if manifest.is_some() {
@@ -379,10 +381,10 @@ extern crate serde_json;
     let compatibility =
         provenance::compatibility(manifest.is_some(), config.integrations.plonky3_compat);
     if !compatibility.is_empty() {
-        let field = if config.field.modulus == MERSENNE31_MODULUS {
-            "Mersenne31"
-        } else {
-            "BabyBear"
+        let field = match config.field.modulus {
+            MERSENNE31_MODULUS => "Mersenne31",
+            GOLDILOCKS_MODULUS => "Goldilocks",
+            _ => "BabyBear",
         };
         readme.push_str(&format!(
             "\n## Plonky3 compatibility\n\nThis preset supports trait compatibility, type substitution, and wire compatibility \

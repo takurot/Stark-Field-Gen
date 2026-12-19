@@ -1,3 +1,23 @@
+#[cfg(feature = "plonky3")]
+#[path = "plonky3.rs"]
+mod plonky3;
+#[cfg(feature = "plonky3")]
+#[path = "plonky3_extension.rs"]
+mod plonky3_extension;
+#[cfg(all(feature = "plonky3", test))]
+#[path = "plonky3_extension_tests.rs"]
+mod plonky3_extension_tests;
+#[cfg(all(feature = "plonky3", test))]
+#[path = "plonky3_tests.rs"]
+mod plonky3_tests;
+#[path = "traits.rs"]
+mod traits;
+
+#[cfg(feature = "plonky3")]
+use core::convert::TryInto;
+#[cfg(feature = "plonky3")]
+use p3_field::{Packable, PackedValue};
+
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
 
@@ -46,7 +66,7 @@ impl Hash for Goldilocks {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct PackedAvx2([Goldilocks; 4]);
 
@@ -59,6 +79,41 @@ impl PackedAvx2 {
 
     pub fn as_slice(&self) -> &[Goldilocks] {
         &self.0
+    }
+}
+
+#[cfg(feature = "plonky3")]
+impl Packable for Goldilocks {}
+
+#[cfg(feature = "plonky3")]
+// SAFETY: The lane array and the transparent packed value have the same layout and any
+// initialized u64 word is a valid lane. The conversions preserve the full borrow.
+unsafe impl PackedValue for PackedAvx2 {
+    type Value = Goldilocks;
+    const WIDTH: usize = 4;
+
+    fn from_fn<F: FnMut(usize) -> Goldilocks>(f: F) -> Self {
+        Self(core::array::from_fn(f))
+    }
+
+    fn from_slice(slice: &[Goldilocks]) -> &Self {
+        let array: &[Goldilocks; 4] = slice.try_into().expect("incorrect slice length");
+        // SAFETY: Self and the array have identical layout and valid values.
+        unsafe { &*core::ptr::from_ref(array).cast::<Self>() }
+    }
+
+    fn from_slice_mut(slice: &mut [Goldilocks]) -> &mut Self {
+        let array: &mut [Goldilocks; 4] = slice.try_into().expect("incorrect slice length");
+        // SAFETY: This reborrows the complete exclusive array with identical layout.
+        unsafe { &mut *core::ptr::from_mut(array).cast::<Self>() }
+    }
+
+    fn as_slice(&self) -> &[Goldilocks] {
+        &self.0
+    }
+
+    fn as_slice_mut(&mut self) -> &mut [Goldilocks] {
+        &mut self.0
     }
 }
 
@@ -78,3 +133,17 @@ impl PackedAvx2 {
 }
 
 include!("packing_backend.rs");
+
+#[cfg(feature = "plonky3")]
+const _: () = assert!(<Packing as PackedValue>::WIDTH == PACKING_WIDTH);
+
+#[cfg(all(feature = "plonky3", test))]
+pub(crate) fn assert_test_backend() {
+    assert_eq!(<Packing as PackedValue>::WIDTH, PACKING_WIDTH);
+    if let Some(expected) = option_env!("SFG_EXPECT_PACKING_WIDTH") {
+        assert_eq!(PACKING_WIDTH, expected.parse::<usize>().unwrap());
+    }
+    if let Some(expected) = option_env!("SFG_EXPECT_BACKEND") {
+        assert_eq!(BACKEND_ID, expected);
+    }
+}

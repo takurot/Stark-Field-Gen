@@ -75,14 +75,10 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
         && (architectures
             .iter()
             .any(|arch| !matches!(arch, Architecture::Fallback | Architecture::Avx2))
-            || config.integrations.plonky3_compat
-            || config.integrations.generate_benches
-            || config.integrations.serde
-            || config.integrations.bytemuck
-            || config.integrations.rand)
+            || config.integrations.generate_benches)
     {
         return Err(Error::verification(
-            "Goldilocks currently supports fallback and AVX2 with integrations disabled",
+            "Goldilocks supports fallback and AVX2 packing, with benchmark generation pending",
         ));
     }
 
@@ -242,7 +238,11 @@ fn read_verified(
             Error::verification("verified manifest is missing Goldilocks constants")
         })?;
         constants.check(modulus).map_err(Error::verification)?;
-        (FieldConstants::Goldilocks(constants), Vec::new())
+        let extensions = collated.manifest.goldilocks_extensions.ok_or_else(|| {
+            Error::verification("verified manifest is missing Goldilocks extensions")
+        })?;
+        BinomialExtension::check_all(&extensions, modulus).map_err(Error::verification)?;
+        (FieldConstants::Goldilocks(constants), extensions)
     } else if modulus == MERSENNE31_MODULUS {
         let constants = collated.manifest.mersenne31_constants.ok_or_else(|| {
             Error::verification("verified manifest is missing Mersenne31 constants")
