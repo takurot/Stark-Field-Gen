@@ -46,8 +46,11 @@ templates_hash() {
         "generator/templates/mersenne31/$backend.rs" generator/templates/mersenne31/packing.rs)
     if [[ "$backend" == avx2 ]]; then
         templates+=(generator/templates/goldilocks/avx2.rs
-            generator/templates/goldilocks/avx2_intrinsics.rs generator/templates/goldilocks/packing.rs)
+            generator/templates/goldilocks/avx2_intrinsics.rs)
+    else
+        templates+=(generator/templates/goldilocks/neon.rs)
     fi
+    templates+=(generator/templates/goldilocks/packing.rs)
     shasum -a 256 "${templates[@]}" | shasum -a 256 | cut -d ' ' -f 1
 }
 model_sha=$(hash "$model")

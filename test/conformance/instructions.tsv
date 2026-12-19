@@ -45,3 +45,16 @@ neon	vtrn1q_u64	neon
 neon	vtrn2q_u32	neon
 neon	vtrn2q_u64	neon
 neon	vtstq_u32	neon
+neon	vaddq_u64	neon
+neon	vsubq_u64	neon
+neon	vandq_u64	neon
+neon	vcltq_u64	neon
+neon	vtstq_u64	neon
+neon	vshrq_n_u64_1	neon
+neon	vshrq_n_u64_32	neon
+neon	vshlq_n_u64_32	neon
+neon	vmovn_u64	neon
+neon	vmull_u32	neon
+neon	vtrn1q_words64	neon
+neon	vtrn2q_words64	neon
+neon	vdupq_n_u64	neon

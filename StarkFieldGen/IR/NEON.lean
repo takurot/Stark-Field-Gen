@@ -57,6 +57,34 @@ def vtrn1q_u64 (a b : Lanes) : Lanes := fun i =>
 def vtrn2q_u64 (a b : Lanes) : Lanes := fun i =>
   if i.val < 2 then a (Fin.ofNat 4 (i.val + 2)) else b i
 
+abbrev NarrowLanes := Fin 2 → BitVec 32
+abbrev Lanes64 := Fin 2 → BitVec 64
+
+def vdupq_n_u64 (n : BitVec 64) : Lanes64 := fun _ => n
+
+def vaddq_u64 (a b : Lanes64) : Lanes64 := fun i => a i + b i
+
+def vsubq_u64 (a b : Lanes64) : Lanes64 := fun i => a i - b i
+
+def vandq_u64 (a b : Lanes64) : Lanes64 := fun i => a i &&& b i
+
+def vcltq_u64 (a b : Lanes64) : Lanes64 := fun i => if (a i).ult (b i) then -1 else 0
+
+def vtstq_u64 (a b : Lanes64) : Lanes64 := fun i => if a i &&& b i ≠ 0 then -1 else 0
+
+def vshrq_n_u64 (shift : Nat) (a : Lanes64) : Lanes64 := fun i => a i >>> shift
+
+def vshlq_n_u64 (shift : Nat) (a : Lanes64) : Lanes64 := fun i => a i <<< shift
+
+def vmovn_u64 (a : Lanes64) : NarrowLanes := fun i => (a i).extractLsb' 0 32
+
+def vmull_u32 (a b : NarrowLanes) : Lanes64 :=
+  fun i => (a i).zeroExtend 64 * (b i).zeroExtend 64
+
+def vtrn1q_words64 (a b : Lanes64) : Lanes64 := fun i => if i.val = 0 then a 0 else b 0
+
+def vtrn2q_words64 (a b : Lanes64) : Lanes64 := fun i => if i.val = 0 then a 1 else b 1
+
 example : vqdmulhq_s32 (fun _ => 0x80000000) (fun _ => 0x80000000) 0 =
     0x7fffffff := by decide
 
