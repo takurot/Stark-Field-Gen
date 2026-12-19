@@ -103,7 +103,7 @@ jobs:
         run: |
           cargo run --locked -- verify --config examples/koalabear-fallback.toml > target/koalabear-manifest.json
           jq -e '
-            ([.entries[] | select(.modulus == "0x7f000001")] | length == 28) and
+            ([.entries[] | select(.modulus == "0x7f000001")] | length == 35) and
             .koalaBearConstants.twoAdicity == 24 and
             ([.koalaBearExtensions[].algebraId] == ["p3-power-basis-v1:X^4-3", "p3-power-basis-v1:X^8-3"])
           ' target/koalabear-manifest.json
@@ -137,6 +137,33 @@ jobs:
           pattern: conformance-*
           path: target/conformance
           merge-multiple: true
+      - name: Install pinned Intel SDE for generated AVX-512 tests
+        run: bash scripts/setup-intel-sde.sh
+      - name: Generated 31-bit AVX-512 packing
+        run: |
+          set -o pipefail
+          for field in babybear koalabear mersenne31; do
+            sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "fallback"]/' \
+              -e 's/^plonky3_compat = false/plonky3_compat = true/' \
+              -e 's/^serde = false/serde = true/' \
+              "examples/$field-fallback.toml" > "target/$field-avx512.toml"
+            cargo run --locked -- generate --config "target/$field-avx512.toml" \
+              --conformance-dir target/conformance --out "target/$field-avx512"
+            jq -e '
+              .verification_status == "verified" and
+              ([.packing_conformance[] | select(.backend == "avx512") | .cpu_features] == [["avx512f"]]) and
+              ([.ir_manifest.entries[] | select(.backend == "avx512" and .modulus != "0xffffffff00000001")] | length == 21)
+            ' "target/$field-avx512/PROVENANCE.json"
+            if [[ -n "${SFG_SDE:-}" ]]; then
+              export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SFG_SDE -skx --"
+            fi
+            SFG_EXPECT_PACKING_WIDTH=16 SFG_EXPECT_BACKEND=avx512 RUSTFLAGS="-C target-feature=+avx512f" \
+              CARGO_TARGET_DIR="$PWD/target/avx512-build-$field" \
+              cargo test --locked --all-features --target x86_64-unknown-linux-gnu \
+              --manifest-path "target/$field-avx512/Cargo.toml" --lib | tee "target/$field-avx512.log"
+            grep -E 'test packing::avx512::tests::.*arithmetic.* \.\.\. ok' "target/$field-avx512.log"
+            grep -E 'test packing::avx512::tests::.*interleave.* \.\.\. ok' "target/$field-avx512.log"
+          done
       - name: Select packing using current native conformance
         run: |
           set -o pipefail
@@ -456,20 +483,7 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - name: Install pinned Intel SDE when AVX-512F/DQ is unavailable
         if: matrix.backend == 'avx512'
-        run: |
-          if grep -qw avx512f /proc/cpuinfo && grep -qw avx512dq /proc/cpuinfo; then
-            exit 0
-          fi
-          archive="$RUNNER_TEMP/sde-10.17.0.tar.xz"
-          # Intel's published Linux archive and SHA-512 for version 10.17.0.
-          curl --fail --location --retry 3 --output "$archive" \
-            https://downloadmirror.intel.com/934942/sde-external-10.17.0-2026-12-02-lin.tar.xz
-          printf '%s  %s\n' \
-            9c6d0d012648cb50eadb63d9fcb5813ae0d5dd253ac86201618e88742dfe5a30d6d184c8255243cb8a2047d6c36c772f40aa6fca5676c2858c30ef6b667cda43 \
-            "$archive" | sha512sum --check
-          mkdir -p "$RUNNER_TEMP/sde"
-          tar -xJf "$archive" -C "$RUNNER_TEMP/sde" --strip-components=1
-          echo "SFG_SDE=$RUNNER_TEMP/sde/sde64" >> "$GITHUB_ENV"
+        run: bash scripts/setup-intel-sde.sh
       - run: scripts/check-simd.sh ${{ matrix.backend }} target/${{ matrix.backend }}.json
       - uses: actions/upload-artifact@v7
         with:

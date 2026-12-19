@@ -272,7 +272,7 @@ const OPS: &[&str] = &[
     "from_unchecked",
     "interleave",
 ];
-const BACKENDS: &[&str] = &["scalar", "avx2", "neon"];
+const BACKENDS: &[&str] = &["scalar", "avx2", "avx512", "neon"];
 /// Each representation, with the names of its constants in order.
 const REPS: &[(&str, &[&str])] = &[("monty", &["mu"]), ("non_canonical", &[])];
 
@@ -456,6 +456,13 @@ pub const MERSENNE31_PACKED: &[Requirement] = &[
     Requirement::non_canonical_packed("neon", "square", PackedRecipeKind::Square),
     Requirement::non_canonical_packed("neon", "halve", PackedRecipeKind::Halve),
     Requirement::non_canonical_packed("neon", "interleave", PackedRecipeKind::Interleave),
+    Requirement::non_canonical_packed("avx512", "add", PackedRecipeKind::Add),
+    Requirement::non_canonical_packed("avx512", "sub", PackedRecipeKind::Sub),
+    Requirement::non_canonical_packed("avx512", "neg", PackedRecipeKind::Neg),
+    Requirement::non_canonical_packed("avx512", "mul", PackedRecipeKind::Mul),
+    Requirement::non_canonical_packed("avx512", "square", PackedRecipeKind::Square),
+    Requirement::non_canonical_packed("avx512", "halve", PackedRecipeKind::Halve),
+    Requirement::non_canonical_packed("avx512", "interleave", PackedRecipeKind::Interleave),
 ];
 
 pub const BABYBEAR_MUL: Requirement = Requirement {
@@ -531,6 +538,13 @@ pub const BABYBEAR_PACKED: &[Requirement] = &[
     Requirement::packed("neon", "square", PackedRecipeKind::Square),
     Requirement::packed("neon", "halve", PackedRecipeKind::Halve),
     Requirement::packed("neon", "interleave", PackedRecipeKind::Interleave),
+    Requirement::packed("avx512", "add", PackedRecipeKind::Add),
+    Requirement::packed("avx512", "sub", PackedRecipeKind::Sub),
+    Requirement::packed("avx512", "neg", PackedRecipeKind::Neg),
+    Requirement::packed("avx512", "mul", PackedRecipeKind::Mul),
+    Requirement::packed("avx512", "square", PackedRecipeKind::Square),
+    Requirement::packed("avx512", "halve", PackedRecipeKind::Halve),
+    Requirement::packed("avx512", "interleave", PackedRecipeKind::Interleave),
 ];
 
 /// Every reason to refuse to print. Each is a verification failure (exit code 1).

@@ -841,6 +841,13 @@ fn print_native_packing(
     for packed in backends {
         let backend = packed.backend();
         let path = match backend {
+            backend::Backend::Avx512 => {
+                files.push((
+                    "src/avx512_common.rs",
+                    include_str!("../templates/babybear/avx512_common.rs").into(),
+                ));
+                "src/packing_avx512.rs"
+            }
             backend::Backend::Avx2 => "src/packing_avx2.rs",
             backend::Backend::Neon => "src/packing_neon.rs",
         };

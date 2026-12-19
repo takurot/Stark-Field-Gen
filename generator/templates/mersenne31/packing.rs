@@ -132,8 +132,35 @@ macro_rules! packed_value {
     };
 }
 
+packed_value!(PackedAvx512, 16);
 packed_value!(PackedAvx2, 8);
 packed_value!(PackedNeon, 4);
+
+#[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
+impl PackedAvx512 {
+    #[inline]
+    pub fn to_register(&self) -> core::arch::x86_64::__m512i {
+        // SAFETY: Both values contain sixteen contiguous initialized u32 lanes.
+        unsafe { core::mem::transmute::<Self, core::arch::x86_64::__m512i>(*self) }
+    }
+
+    pub fn try_from_register(value: core::arch::x86_64::__m512i) -> Option<Self> {
+        let packed = Self::from_register(value);
+        packed
+            .0
+            .iter()
+            .all(|lane| lane.0 <= crate::MODULUS)
+            .then_some(packed)
+    }
+
+    // Callers either check each lane or obtain the register from a certified operation.
+    #[inline]
+    fn from_register(value: core::arch::x86_64::__m512i) -> Self {
+        // SAFETY: Both values contain sixteen contiguous u32 lanes, and every u32 bit pattern
+        // is valid in memory. The caller checks or proves the field storage invariant.
+        unsafe { core::mem::transmute::<core::arch::x86_64::__m512i, Self>(value) }
+    }
+}
 
 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
 impl PackedAvx2 {

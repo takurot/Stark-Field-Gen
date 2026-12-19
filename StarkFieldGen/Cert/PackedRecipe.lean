@@ -2,6 +2,7 @@ import StarkFieldGen.Ops.AVX2ScalarAgreement
 import StarkFieldGen.Ops.NEONScalarAgreement
 import StarkFieldGen.Ops.Interleave
 import StarkFieldGen.Ops.Mersenne31Packed
+import StarkFieldGen.Ops.AVX512Field31
 import StarkFieldGen.Ops.GoldilocksAVX2
 
 namespace StarkFieldGen
@@ -45,6 +46,18 @@ def PackedRecipeKind.mersenneNeonInstructions : PackedRecipeKind → List String
   | .mul | .square => ["vdupq_n_u32", "vminq_u32", "vmlsq_u32",
       "vmulq_s32", "vqdmulhq_s32", "vsubq_u32"]
   | kind => kind.neonInstructions
+
+def PackedRecipeKind.avx512Instructions : PackedRecipeKind → List String
+  | .add | .sub => ["add_epi32", "min_epu32", "sub_epi32"]
+  | .neg => ["mask_sub_epi32", "test_epi32_mask"]
+  | .mul | .square => ["add_epi32", "mask_blend_epi32", "min_epu32", "movehdup_ps", "mul_epu32", "sub_epi32"]
+  | .halve => ["mask_add_epi32", "srli_epi32_1", "test_epi32_mask"]
+  | .interleave => ["permutex2var_epi32"]
+
+def PackedRecipeKind.mersenneAvx512Instructions : PackedRecipeKind → List String
+  | .mul | .square => ["add_epi32", "and_epi32", "mask_blend_epi32", "min_epu32", "movehdup_ps",
+      "mul_epu32", "slli_epi64_31", "srli_epi64_31", "sub_epi32"]
+  | kind => kind.avx512Instructions
 
 def PackedRecipeKind.goldilocksAvx2Instructions : PackedRecipeKind → List String
   | .add | .sub | .neg =>
@@ -213,6 +226,106 @@ theorem mersenneNeon_correct : ∀ kind, mersenneNeonCorrect kind
     intro invalid
     unfold Interleave.neon
     split <;> first | rfl | exact (invalid (by unfold Interleave.validBlock; decide)).elim
+
+def PackedRecipe.Avx512Correct (p : ℕ) (kind : PackedRecipeKind) (code : PackedRecipe) : Prop :=
+  code.kind = kind ∧ code.p = p ∧
+    match kind with
+    | .add => PackedBinary p BitVec.toNat (AVX512Field31.add p) (addProg p) (· + ·)
+    | .sub => PackedBinary p BitVec.toNat (AVX512Field31.sub p) (subProg p) (· - ·)
+    | .neg => PackedUnary p BitVec.toNat (AVX512Field31.neg p) (negProg p) (- ·)
+    | .mul => PackedBinary p BitVec.toNat (AVX512Field31.montyMul p code.mu) (mulProg p code.mu) (· * ·)
+    | .square => PackedUnary p BitVec.toNat (AVX512Field31.montySquare p code.mu)
+        (squareProg p code.mu) (· ^ (2 : ℕ))
+    | .halve => PackedUnary p BitVec.toNat (AVX512Field31.halve p) (halveProg p) (· * (2 : ZMod p)⁻¹)
+    | .interleave => PackedInterleave AVX512Field31.interleave
+
+theorem avx512Recipe_correct {p mu : ℕ} (h : Params p mu) (kind : PackedRecipeKind) :
+    PackedRecipe.Avx512Correct p kind ⟨kind, p, mu⟩ := by
+  refine ⟨rfl, rfl, ?_⟩
+  cases kind with
+  | add =>
+    intro a b i ha hb
+    rw [AVX512Field31.add_lane]
+    exact (avx2Recipe_correct h .add).2.2 (fun _ => a i) (fun _ => b i) 0 ha hb
+  | sub =>
+    intro a b i ha hb
+    rw [AVX512Field31.sub_lane]
+    exact (avx2Recipe_correct h .sub).2.2 (fun _ => a i) (fun _ => b i) 0 ha hb
+  | neg =>
+    intro a i ha
+    have hword := (avx2Recipe_correct h .neg).2.2 (fun _ => a i) 0 ha
+    rw [Monty.AVX2.neg_lane (a := fun _ => a i) 0 h.lt (le_of_lt ha)] at hword
+    rwa [AVX512Field31.neg_lane i h.lt (le_of_lt ha)]
+  | mul =>
+    intro a b i ha hb
+    obtain ⟨upper, j, rfl⟩ := AVX512Field31.everyLane i
+    have hw := congrArg (fun lanes : IR.AVX2.Lanes32 => (lanes j).toNat)
+      (AVX512Field31.montyMul_half p mu a b upper)
+    change (AVX512Field31.montyMul p mu a b (AVX512Field31.join32 upper j)).toNat = _ at hw
+    dsimp only
+    rw [hw]
+    exact (avx2Recipe_correct h .mul).2.2 (AVX512Field31.half32 upper a)
+      (AVX512Field31.half32 upper b) j ha hb
+  | square =>
+    intro a i ha
+    obtain ⟨upper, j, rfl⟩ := AVX512Field31.everyLane i
+    have hw := congrArg (fun lanes : IR.AVX2.Lanes32 => (lanes j).toNat)
+      (AVX512Field31.montyMul_half p mu a a upper)
+    change (AVX512Field31.montySquare p mu a (AVX512Field31.join32 upper j)).toNat = _ at hw
+    dsimp only
+    rw [hw]
+    exact (avx2Recipe_correct h .square).2.2 (AVX512Field31.half32 upper a) j ha
+  | halve =>
+    intro a i ha
+    have hword := (avx2Recipe_correct h .halve).2.2 (fun _ => a i) 0 ha
+    rw [Monty.AVX2.halve_lane (a := fun _ => a i) 0 h.lt (le_of_lt ha)] at hword
+    rwa [AVX512Field31.halve_lane i h.lt (le_of_lt ha)]
+  | interleave =>
+    exact AVX512Field31.interleave_correct
+
+def mersenneAvx512Correct : PackedRecipeKind → Prop
+  | .add => MersenneBinary BitVec.toNat (AVX512Field31.add Mersenne31.p) Mersenne31.add
+  | .sub => MersenneBinary BitVec.toNat (AVX512Field31.sub Mersenne31.p) Mersenne31.sub
+  | .neg => MersenneUnary BitVec.toNat (AVX512Field31.neg Mersenne31.p) Mersenne31.neg
+  | .mul => ∀ a b i, (∀ j, (a j).toNat ∈ Mersenne31.V) → (b i).toNat ∈ Mersenne31.V →
+    Mersenne31.Equivalent (AVX512Field31.mersenneMul a b i).toNat
+      (Mersenne31.mul (a i).toNat (b i).toNat)
+  | .square => ∀ a i, (∀ j, (a j).toNat ∈ Mersenne31.V) →
+    Mersenne31.Equivalent (AVX512Field31.mersenneSquare a i).toNat
+      (Mersenne31.square (a i).toNat)
+  | .halve => MersenneUnary BitVec.toNat (AVX512Field31.halve Mersenne31.p) Mersenne31.halve
+  | .interleave => PackedInterleave AVX512Field31.interleave
+
+theorem mersenneAvx512_correct : ∀ kind, mersenneAvx512Correct kind
+  | .add => fun a b i ha hb => by
+    rw [AVX512Field31.add_lane]
+    exact Mersenne31.AVX2.add_equivalent (fun _ => a i) (fun _ => b i) 0 ha hb
+  | .sub => fun a b i ha hb => by
+    rw [AVX512Field31.sub_lane]
+    exact Mersenne31.AVX2.sub_equivalent (fun _ => a i) (fun _ => b i) 0 ha hb
+  | .neg => fun a i ha => by
+    have hword := Mersenne31.AVX2.neg_equivalent (fun _ => a i) 0 ha
+    rw [Mersenne31.AVX2.neg, Monty.AVX2.neg_lane 0 (by decide) (Mersenne31.le_modulus ha)] at hword
+    rwa [AVX512Field31.neg_lane i (by decide) (Mersenne31.le_modulus ha)]
+  | .mul => fun a b i ha hb => by
+    obtain ⟨upper, j, rfl⟩ := AVX512Field31.everyLane i
+    change Mersenne31.Equivalent
+      (AVX512Field31.half32 upper (AVX512Field31.mersenneMul a b) j).toNat _
+    rw [AVX512Field31.mersenneMul_half]
+    exact Mersenne31.AVX2.mul_equivalent (AVX512Field31.half32 upper a)
+      (AVX512Field31.half32 upper b) j (fun k => ha (AVX512Field31.join32 upper k)) hb
+  | .square => fun a i ha => by
+    obtain ⟨upper, j, rfl⟩ := AVX512Field31.everyLane i
+    change Mersenne31.Equivalent
+      (AVX512Field31.half32 upper (AVX512Field31.mersenneMul a a) j).toNat _
+    rw [AVX512Field31.mersenneMul_half]
+    exact Mersenne31.AVX2.square_equivalent (AVX512Field31.half32 upper a) j
+      (fun k => ha (AVX512Field31.join32 upper k))
+  | .halve => fun a i ha => by
+    have hword := Mersenne31.AVX2.halve_equivalent (fun _ => a i) 0 ha
+    rw [Mersenne31.AVX2.halve, Monty.AVX2.halve_lane 0 (by decide) (Mersenne31.le_modulus ha)] at hword
+    rwa [AVX512Field31.halve_lane i (by decide) (Mersenne31.le_modulus ha)]
+  | .interleave => AVX512Field31.interleave_correct
 
 private def GoldilocksBinary (model : IR.AVX2.Lanes64 → IR.AVX2.Lanes64 → IR.AVX2.Lanes64)
     (scalar : ℕ → ℕ → ℕ) : Prop :=
