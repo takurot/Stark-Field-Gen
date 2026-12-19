@@ -158,6 +158,13 @@ fn approved_packing(
     revision: &str,
     collated: &[Collated],
 ) -> Vec<ApprovedBackend> {
+    let goldilocks_neon = config.field.modulus != GOLDILOCKS_MODULUS
+        || serde_json::from_str::<serde_json::Value>(include_str!(
+            "../../docs/acceptance/goldilocks-neon.json"
+        ))
+        .expect("the checked-in Goldilocks NEON decision must be valid JSON")["ship"]
+            .as_bool()
+            .expect("the Goldilocks NEON decision must have a boolean ship field");
     config
         .targets
         .architectures
@@ -165,6 +172,7 @@ fn approved_packing(
         .filter_map(|arch| {
             let backend = match arch {
                 Architecture::Avx2 => Backend::Avx2,
+                Architecture::Neon if !goldilocks_neon => return None,
                 Architecture::Neon => Backend::Neon,
                 Architecture::Avx512 => Backend::Avx512,
                 Architecture::Fallback => return None,

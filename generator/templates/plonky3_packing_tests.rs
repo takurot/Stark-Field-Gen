@@ -18,12 +18,23 @@ fn offset_slice_and_interleave_match_the_pinned_packing() {
         assert_eq!(lane.as_canonical_u32(), i as u32);
     }
 
-    if width == UpstreamPacking::WIDTH {
-        let b = Packing::from_fn(|i| __sfg_field::from_u32((width + i) as u32));
-        let x = UpstreamPacking::from_fn(|i| Upstream::from_u32(i as u32));
-        let y = UpstreamPacking::from_fn(|i| Upstream::from_u32((width + i) as u32));
-        for block in (1..=width).filter(|block| width % block == 0) {
-            let (left, right) = a.interleave(b, block);
+    let b = Packing::from_fn(|i| __sfg_field::from_u32((width + i) as u32));
+    for block in (1..=width).filter(|block| width % block == 0) {
+        let (left, right) = a.interleave(b, block);
+        for lane in 0..width {
+            let base = lane / (2 * block) * 2 * block + lane % block;
+            let input_offset = lane / block % 2 * width;
+            let (expected_left, expected_right) = if block == width {
+                (lane, width + lane)
+            } else {
+                (input_offset + base, input_offset + base + block)
+            };
+            assert_eq!(left.as_slice()[lane].as_canonical_u32(), expected_left as u32);
+            assert_eq!(right.as_slice()[lane].as_canonical_u32(), expected_right as u32);
+        }
+        if width == UpstreamPacking::WIDTH {
+            let x = UpstreamPacking::from_fn(|i| Upstream::from_u32(i as u32));
+            let y = UpstreamPacking::from_fn(|i| Upstream::from_u32((width + i) as u32));
             let (upstream_left, upstream_right) = x.interleave(y, block);
             for i in 0..width {
                 assert_eq!(
