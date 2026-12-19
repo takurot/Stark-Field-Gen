@@ -260,7 +260,7 @@ private def avx2Cert (kind : PackedRecipeKind) :
 
 private def avx512Cert (kind : PackedRecipeKind) :
     VerifiedOp p .nonCanonical .avx512 (.mersennePacked kind) where
-  params := ⟨rfl⟩
+  params := ⟨Or.inl rfl⟩
   prog := .mersennePacked kind
   spec := ⟨rfl, rfl, mersenneAvx512_correct kind⟩
 
