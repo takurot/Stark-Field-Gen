@@ -25,16 +25,22 @@ def halve (p : ℕ) (a : Lanes32) : Lanes32 :=
   let half := srliEpi32 1 a
   maskAddEpi32 half (testEpi32Mask a (splat 1)) half (splat ((p + 1) / 2))
 
-private def montyEven (p mu : ℕ) (a b : Lanes32) : Lanes32 :=
-  let product := toLanes32 (mulEpu32 a b)
-  let q := toLanes32 (mulEpu32 product (splat mu))
-  let qp := toLanes32 (mulEpu32 q (splat p))
-  subEpi32 product qp
+private def modulusMultiple (p mu : ℕ) (product : Lanes64) : Lanes64 :=
+  let q := mulEpu32 (toLanes32 product) (splat mu)
+  mulEpu32 (toLanes32 q) (splat p)
+
+private def interleaveHigh (even odd : Lanes64) : Lanes32 :=
+  maskMoveHighDupPs (toLanes32 odd) 0x5555 (toLanes32 even)
+
+private def montySub (p : ℕ) (product multiple : Lanes32) : Lanes32 :=
+  let difference := subEpi32 product multiple
+  maskAddEpi32 difference (cmpltEpu32Mask product multiple) difference (splat p)
 
 def montyMul (p mu : ℕ) (a b : Lanes32) : Lanes32 :=
-  let even := movehdupPs (montyEven p mu a b)
-  let odd := montyEven p mu (movehdupPs a) (movehdupPs b)
-  canonicalize p (maskBlendEpi32 0xaaaa even odd)
+  let even := mulEpu32 a b
+  let odd := mulEpu32 (movehdupPs a) (movehdupPs b)
+  montySub p (interleaveHigh even odd)
+    (interleaveHigh (modulusMultiple p mu even) (modulusMultiple p mu odd))
 
 def montySquare (p mu : ℕ) (a : Lanes32) : Lanes32 := montyMul p mu a a
 
@@ -190,10 +196,114 @@ theorem halve_lane {p : ℕ} {a : Lanes32} (i : Fin 16) (hp : p < 2 ^ 31)
       Nat.mod_eq_of_lt hlimit]
     exact Nat.mod_eq_of_lt (by omega)
 
-theorem montyMul_half (p mu : ℕ) (a b : Lanes32) (upper : Bool) :
-    half32 upper (montyMul p mu a b) = Monty.AVX2.mul p mu (half32 upper a) (half32 upper b) := by
-  simp only [montyMul, canonicalize, half_wordMin, half_wordAdd, half_blend, half_dup, montyEven,
-    half_wordSub, half_extract, half_product]
+private theorem lowWord (a : Lanes64) (i : Fin 8) :
+    (toLanes32 a (even i)).toNat = (a i).toNat % 2 ^ 32 := by
+  unfold toLanes32
+  have pair : (⟨(even i).val / 2, by omega⟩ : Fin 8) = i := by apply Fin.ext; simp [even]
+  rw [pair, BitVec.extractLsb'_toNat]
+  simp [even]
+
+private theorem highWord (a : Lanes64) (i : Fin 8) :
+    (toLanes32 a (odd i)).toNat = (a i).toNat / 2 ^ 32 := by
+  unfold toLanes32
+  have pair : (⟨(odd i).val / 2, by omega⟩ : Fin 8) = i := by
+    apply Fin.ext
+    simp only [odd]
+    omega
+  have parity : (odd i).val % 2 = 1 := by simp only [odd]; omega
+  rw [pair, BitVec.extractLsb'_toNat, parity, Nat.shiftRight_eq_div_pow]
+  have hi := (a i).isLt
+  exact Nat.mod_eq_of_lt (by omega)
+
+private theorem wideProduct (a b : Lanes32) (i : Fin 8) :
+    (mulEpu32 a b i).toNat = (a (even i)).toNat * (b (even i)).toNat := by
+  have h := Nat.mul_lt_mul_of_lt_of_lt (a (even i)).isLt (b (even i)).isLt
+  rw [mulEpu32, BitVec.toNat_mul_of_lt] <;>
+    simp only [BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth_of_le (by decide : 32 ≤ 64)]
+  exact h
+
+private theorem modulusMultiple_word {p mu : ℕ} (hp : p < 2 ^ 32) (hm : mu < 2 ^ 32)
+    (product : Lanes64) (i : Fin 8) :
+    (modulusMultiple p mu product i).toNat = ((product i).toNat * mu % 2 ^ 32) * p := by
+  simp only [modulusMultiple, wideProduct, lowWord, splat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hp, Nat.mod_eq_of_lt hm, Nat.mod_mul_mod]
+
+private theorem interleaveHigh_even (u v : Lanes64) (i : Fin 8) :
+    interleaveHigh u v (even i) = toLanes32 u (odd i) := by
+  fin_cases i <;> rfl
+
+private theorem interleaveHigh_odd (u v : Lanes64) (i : Fin 8) :
+    interleaveHigh u v (odd i) = toLanes32 v (odd i) := by
+  fin_cases i <;> rfl
+
+private theorem duplicate_even (a : Lanes32) (i : Fin 8) :
+    movehdupPs a (even i) = a (odd i) := by
+  fin_cases i <;> rfl
+
+private theorem packedHigh_lane (kernel : Lanes32 → Lanes32 → Lanes64) (ref : ℕ → ℕ → ℕ)
+    (h : ∀ x y j, (kernel x y j).toNat = ref (x (even j)).toNat (y (even j)).toNat)
+    (a b : Lanes32) (i : Fin 16) :
+    (interleaveHigh (kernel a b) (kernel (movehdupPs a) (movehdupPs b)) i).toNat =
+      ref (a i).toNat (b i).toNat / 2 ^ 32 := by
+  let j : Fin 8 := ⟨i.val / 2, by omega⟩
+  by_cases he : i.val % 2 = 0
+  · have hi : i = even j := Fin.ext (by simp only [even, j]; omega)
+    rw [hi, interleaveHigh_even, highWord, h]
+  · have hi : i = odd j := Fin.ext (by simp only [odd, j]; omega)
+    rw [hi, interleaveHigh_odd, highWord, h, duplicate_even, duplicate_even]
+
+private theorem montySub_lane {p : ℕ} (hp : p < 2 ^ 31) (a b : Lanes32) (i : Fin 16)
+    (ha : (a i).toNat < p) (hb : (b i).toNat < p) :
+    (montySub p a b i).toNat =
+      if (a i).toNat < (b i).toNat then (a i).toNat + p - (b i).toNat
+      else (a i).toNat - (b i).toNat := by
+  let x := (a i).toNat
+  let y := (b i).toNat
+  have hword : (BitVec.ofNat 32 p).toNat = p :=
+    Nat.mod_eq_of_lt (show p < 2 ^ 32 by omega)
+  simp only [montySub, maskAddEpi32, maskBlendEpi32, cmpltEpu32Mask, mask_lane,
+    addEpi32, subEpi32, splat, BitVec.ult_eq_decide, decide_eq_true_eq]
+  change (if x < y then a i - b i + BitVec.ofNat 32 p else a i - b i).toNat =
+    if x < y then x + p - y else x - y
+  by_cases h : x < y
+  · simp only [h, ite_true, BitVec.toNat_add, BitVec.toNat_sub, hword]
+    change ((2 ^ 32 - y + x) % 2 ^ 32 + p) % 2 ^ 32 = x + p - y
+    rw [Nat.mod_eq_of_lt (show 2 ^ 32 - y + x < 2 ^ 32 by omega)]
+    rw [show 2 ^ 32 - y + x + p = (x + p - y) + 2 ^ 32 by omega,
+      Nat.add_mod_right, Nat.mod_eq_of_lt (show x + p - y < 2 ^ 32 by omega)]
+  · simp only [h, ite_false, BitVec.toNat_sub]
+    change (2 ^ 32 - y + x) % 2 ^ 32 = x - y
+    rw [show 2 ^ 32 - y + x = (x - y) + 2 ^ 32 by omega,
+      Nat.add_mod_right, Nat.mod_eq_of_lt (show x - y < 2 ^ 32 by omega)]
+
+private theorem montyMul_lane {p mu : ℕ} (hp : p < 2 ^ 31) (hm : mu < 2 ^ 32)
+    (a b : Lanes32) (i : Fin 16) (ha : (a i).toNat < p) (hb : (b i).toNat < p) :
+    let t := (a i).toNat * (b i).toNat
+    let u := (t * mu % 2 ^ 32) * p
+    (montyMul p mu a b i).toNat =
+      if t / 2 ^ 32 < u / 2 ^ 32 then t / 2 ^ 32 + p - u / 2 ^ 32
+      else t / 2 ^ 32 - u / 2 ^ 32 := by
+  have hp32 : p < 2 ^ 32 := by omega
+  have hproduct := packedHigh_lane mulEpu32 (· * ·) wideProduct a b i
+  have hmultiple := packedHigh_lane (fun x y => modulusMultiple p mu (mulEpu32 x y))
+    (fun x y => (x * y * mu % 2 ^ 32) * p)
+    (fun x y j => by rw [modulusMultiple_word hp32 hm, wideProduct]) a b i
+  have ht : ((a i).toNat * (b i).toNat) / 2 ^ 32 < p := by
+    apply Nat.div_lt_of_lt_mul
+    exact Nat.mul_lt_mul_of_lt_of_lt (ha.trans hp32) hb
+  have hu : ((a i).toNat * (b i).toNat * mu % 2 ^ 32) * p / 2 ^ 32 < p := by
+    apply Nat.div_lt_of_lt_mul
+    exact Nat.mul_lt_mul_of_pos_right (Nat.mod_lt _ (by decide)) (by omega)
+  unfold montyMul
+  rw [montySub_lane hp _ _ i (hproduct.symm ▸ ht) (hmultiple.symm ▸ hu), hproduct, hmultiple]
+
+theorem montyMul_half_lane {p mu : ℕ} (h : Monty.Params p mu) (a b : Lanes32)
+    (upper : Bool) (i : Fin 8) (ha : (a (join32 upper i)).toNat < p)
+    (hb : (b (join32 upper i)).toNat < p) :
+    (montyMul p mu a b (join32 upper i)).toNat =
+      (Monty.AVX2.mul p mu (half32 upper a) (half32 upper b) i).toNat := by
+  rw [montyMul_lane h.lt h.mu_lt a b (join32 upper i) ha hb,
+    Monty.AVX2.mul_lane i h.lt h.mu_lt ha hb]
   rfl
 
 private theorem mersenneDoubleEven (a b : Lanes32) (ha : ∀ i, (a i).toNat ∈ Mersenne31.V) :

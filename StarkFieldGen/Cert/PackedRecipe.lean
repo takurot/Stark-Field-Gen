@@ -52,7 +52,8 @@ def PackedRecipeKind.mersenneNeonInstructions : PackedRecipeKind → List String
 def PackedRecipeKind.avx512Instructions : PackedRecipeKind → List String
   | .add | .sub => ["add_epi32", "min_epu32", "sub_epi32"]
   | .neg => ["mask_sub_epi32", "test_epi32_mask"]
-  | .mul | .square => ["add_epi32", "mask_blend_epi32", "min_epu32", "movehdup_ps", "mul_epu32", "sub_epi32"]
+  | .mul | .square => ["cmplt_epu32_mask", "mask_add_epi32", "mask_movehdup_ps",
+      "movehdup_ps", "mul_epu32", "sub_epi32"]
   | .halve => ["mask_add_epi32", "srli_epi32_1", "test_epi32_mask"]
   | .interleave => ["permutex2var_epi32"]
 
@@ -284,21 +285,16 @@ theorem avx512Recipe_correct {p mu : ℕ} (h : Params p mu) (kind : PackedRecipe
   | mul =>
     intro a b i ha hb
     obtain ⟨upper, j, rfl⟩ := AVX512Field31.everyLane i
-    have hw := congrArg (fun lanes : IR.AVX2.Lanes32 => (lanes j).toNat)
-      (AVX512Field31.montyMul_half p mu a b upper)
-    change (AVX512Field31.montyMul p mu a b (AVX512Field31.join32 upper j)).toNat = _ at hw
     dsimp only
-    rw [hw]
+    rw [AVX512Field31.montyMul_half_lane h a b upper j ha hb]
     exact (avx2Recipe_correct h .mul).2.2 (AVX512Field31.half32 upper a)
       (AVX512Field31.half32 upper b) j ha hb
   | square =>
     intro a i ha
     obtain ⟨upper, j, rfl⟩ := AVX512Field31.everyLane i
-    have hw := congrArg (fun lanes : IR.AVX2.Lanes32 => (lanes j).toNat)
-      (AVX512Field31.montyMul_half p mu a a upper)
-    change (AVX512Field31.montySquare p mu a (AVX512Field31.join32 upper j)).toNat = _ at hw
-    dsimp only
-    rw [hw]
+    change _ ∧ _
+    dsimp only [AVX512Field31.montySquare]
+    rw [AVX512Field31.montyMul_half_lane h a a upper j ha ha]
     exact (avx2Recipe_correct h .square).2.2 (AVX512Field31.half32 upper a) j ha
   | halve =>
     intro a i ha
