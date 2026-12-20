@@ -18,7 +18,8 @@ use stark_field_gen::manifest::{
 use stark_field_gen::print::{
     configure_features, print_crate, print_extensions, print_goldilocks_packing,
     print_mersenne_constants, print_mersenne_packing, print_montgomery_constants, print_package,
-    print_packing, print_two_adic_constants, CONSTANT_TESTS,
+    print_packing, print_two_adic_constants, upstream_section, CONSTANT_TESTS,
+    CUSTOM_CONSTANT_TESTS,
 };
 
 use verify::{Error, FieldConstants};
@@ -293,7 +294,10 @@ fn write_configured(
         revision.as_deref().unwrap_or("unverified"),
         &ops,
     );
-    let description = if config.field.modulus == GOLDILOCKS_MODULUS {
+    let custom = config.field.is_custom();
+    let description = if custom {
+        "Custom prime field with Montgomery storage. The scalar type is `packing::CustomPrime`."
+    } else if config.field.modulus == GOLDILOCKS_MODULUS {
         "Goldilocks scalar arithmetic over all 64-bit words."
     } else if config.field.modulus == MERSENNE31_MODULUS {
         "Mersenne31 scalar arithmetic with 31-bit storage."
@@ -326,6 +330,12 @@ extern crate serde_json;
             lib.push_str(&externs.replace("p3_baby_bear", "p3_mersenne_31"));
         } else if config.field.modulus == GOLDILOCKS_MODULUS {
             lib.push_str(&externs.replace("p3_baby_bear", "p3_goldilocks"));
+        } else if custom {
+            lib.push_str(&externs.replace(
+                "#[cfg(all(test, feature = \"plonky3\"))]\nextern crate bincode;\n\
+                 #[cfg(all(test, feature = \"plonky3\"))]\nextern crate p3_baby_bear;\n",
+                "",
+            ));
         } else {
             lib.push_str(externs);
         }
@@ -337,9 +347,16 @@ extern crate serde_json;
         );
         lib.push_str("\npub mod packing;\n\n");
         lib.push_str(&print_montgomery_constants(&constants));
-        files.push(("src/constants_tests.rs", CONSTANT_TESTS.into()));
+        let tests = if custom {
+            CUSTOM_CONSTANT_TESTS
+        } else {
+            CONSTANT_TESTS
+        };
+        files.push(("src/constants_tests.rs", tests.into()));
         files.extend(print_packing(&approved, &ops));
-        files.extend(print_extensions(&extensions));
+        if !custom {
+            files.extend(print_extensions(&extensions));
+        }
     } else if let Some(FieldConstants::Mersenne31(constants)) = constants {
         *lib = lib.replace(
             "#![forbid(unsafe_code)]",
@@ -377,6 +394,7 @@ extern crate serde_json;
         configure_features(cargo, &config.integrations);
         if config.integrations.generate_benches {
             let (name, path) = match config.field.modulus {
+                _ if custom => ("custom_prime", "benches/custom_prime.rs"),
                 KOALABEAR_MODULUS => ("koalabear", "benches/koalabear.rs"),
                 MERSENNE31_MODULUS => ("mersenne31", "benches/mersenne31.rs"),
                 GOLDILOCKS_MODULUS => ("goldilocks", "benches/goldilocks.rs"),
@@ -388,9 +406,16 @@ extern crate serde_json;
             files.push((path, print_benchmark(config)));
         }
     }
-    let compatibility =
-        provenance::compatibility(manifest.is_some(), config.integrations.plonky3_compat);
-    if !compatibility.is_empty() {
+    let compatibility = provenance::compatibility(
+        manifest.is_some(),
+        config.integrations.plonky3_compat,
+        custom,
+    );
+    if custom && !compatibility.is_empty() {
+        readme.push_str(
+            "\n## Plonky3 compatibility\n\nTrait compatibility only with Plonky3 0.8.0.\n",
+        );
+    } else if !compatibility.is_empty() {
         let field = match config.field.modulus {
             MERSENNE31_MODULUS => "Mersenne31",
             GOLDILOCKS_MODULUS => "Goldilocks",
@@ -492,16 +517,54 @@ fn print_benchmark(config: &Config) -> String {
     let template = include_str!("../templates/babybear/bench.rs");
     let ntt = config.field.modulus != MERSENNE31_MODULUS;
     let goldilocks = config.field.modulus == GOLDILOCKS_MODULUS;
+    let custom = config.field.is_custom();
     let mut benchmark = template.to_owned();
+    let ntt_imports = "use criterion::BatchSize;\nuse p3_dft::{Radix2Dit, TwoAdicSubgroupDft};\nuse p3_field::TwoAdicField;";
+    let preset_ntt_imports = format!("{ntt_imports}\nuse p3_field::PrimeField32;");
     for (tag, code) in [
         ("// __sfg_ntt_extern", "extern crate p3_dft;"),
-        ("// __sfg_ntt_imports", "use criterion::BatchSize;\nuse p3_dft::{Radix2Dit, TwoAdicSubgroupDft};\nuse p3_field::{PrimeField32, TwoAdicField};"),
-        ("// __sfg_ntt_impl", include_str!("../templates/babybear/bench_ntt.rs")),
-        ("// __sfg_ntt_validate", "validate_ntt();"),
-        ("// __sfg_generated_ntt", "compare_ntt::<Generated>(&mut criterion, \"generated\");"),
-        ("// __sfg_upstream_ntt", "compare_ntt::<Upstream>(&mut criterion, \"upstream\");"),
+        (
+            "// __sfg_ntt_imports",
+            if custom {
+                ntt_imports
+            } else {
+                &preset_ntt_imports
+            },
+        ),
+        (
+            "// __sfg_ntt_impl",
+            include_str!("../templates/babybear/bench_ntt.rs"),
+        ),
+        (
+            "// __sfg_ntt_validate",
+            if custom { "" } else { "validate_ntt();" },
+        ),
+        (
+            "// __sfg_generated_ntt",
+            "compare_ntt::<Generated>(&mut criterion, \"generated\");",
+        ),
+        (
+            "// __sfg_upstream_ntt",
+            "compare_ntt::<Upstream>(&mut criterion, \"upstream\");",
+        ),
+        (
+            "// __sfg_ntt_metadata",
+            "println!(\"SFG_BENCH_NTT_ELEMENTS {}\", ntt_elements::<Generated>());",
+        ),
     ] {
         benchmark = benchmark.replace(tag, if ntt { code } else { "" });
+    }
+    benchmark = upstream_section(&benchmark, !custom);
+    benchmark = benchmark.replace(
+        "// __sfg_custom_metadata",
+        if custom {
+            r#"println!("SFG_BENCH_METADATA generated={BACKEND_ID}/{generated_width} comparison=generated-preset arithmetic_elements={ARITHMETIC_ELEMENTS} kernel_elements={KERNEL_ELEMENTS} samples={SAMPLES} ntt_elements={}", ntt_elements::<Generated>());"#
+        } else {
+            ""
+        },
+    );
+    if custom {
+        benchmark = benchmark.replace("BabyBear", "CustomPrime");
     }
     if !ntt {
         benchmark = benchmark

@@ -9,12 +9,15 @@ mod babybear_traits;
 #[cfg(feature = "plonky3")]
 #[path = "plonky3.rs"]
 mod plonky3;
+// __sfg_extension_begin
 #[cfg(feature = "plonky3")]
 #[path = "plonky3_extension.rs"]
 mod plonky3_extension;
 #[cfg(all(test, feature = "plonky3"))]
 #[path = "plonky3_extension_tests.rs"]
 mod plonky3_extension_tests;
+// __sfg_extension_end
+
 #[cfg(all(test, feature = "plonky3"))]
 #[path = "plonky3_tests.rs"]
 mod plonky3_tests;

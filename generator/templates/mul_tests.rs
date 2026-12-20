@@ -51,6 +51,7 @@ fn r_inv_inverts_r() {
     assert_eq!(canonical(stored(5)), 5);
 }
 
+// __sfg_upstream_begin
 /// Products computed outside this crate as a·b·2⁻³² mod p, so a shared mistake in `canonical`
 /// and `mul` cannot hide. 0xffffffe is R mod p, the stored form of 1.
 #[test]
@@ -72,6 +73,7 @@ fn fixed_vectors() {
     }
 }
 
+// __sfg_upstream_end
 #[test]
 fn boundary_pairs() {
     let p = MODULUS;

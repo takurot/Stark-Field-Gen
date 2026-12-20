@@ -117,3 +117,36 @@ fn cli_exit_codes() {
         .unwrap()
         .contains("verified-babybear"));
 }
+
+#[test]
+fn custom_prime_generation_uses_the_pinned_trait_suite_without_an_upstream_field() {
+    use stark_field_gen::print::print_packing;
+
+    let mut operations = Fixture::new("custom-prime-print").collate().unwrap();
+    operations[0].required.modulus = 0x7e00_0001;
+    let package = print_crate("verified-custom-prime", REV, &operations);
+    for (path, text) in package {
+        if path == "Cargo.toml" || path == "Cargo.lock" {
+            assert!(text.contains("p3-field"));
+            assert!(!text.contains("p3-baby-bear"));
+            assert!(!text.contains("bincode"));
+        }
+    }
+    let packing = print_packing(&[], &operations);
+    let text = |path| {
+        packing
+            .iter()
+            .find(|file| file.0 == path)
+            .unwrap()
+            .1
+            .as_str()
+    };
+    assert!(text("src/packing.rs").contains("pub struct CustomPrime"));
+    assert!(!text("src/packing.rs").contains("plonky3_extension"));
+    let suite = text("src/plonky3_tests.rs");
+    assert!(suite.contains("p3_field_testing::test_field!"));
+    assert!(suite.contains("(num_bigint::BigUint::from(2u32), 25)"));
+    assert!(suite.contains("(num_bigint::BigUint::from(3u32), 2)"));
+    assert!(suite.contains("(num_bigint::BigUint::from(7u32), 1)"));
+    assert!(!suite.contains("Upstream"));
+}

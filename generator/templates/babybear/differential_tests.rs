@@ -50,8 +50,11 @@ fn check_scalar(a: u32, b: u32) {
 #[cfg(feature = "plonky3")]
 fn check_packing(a: &[u32], b: &[u32]) {
     use super::{BabyBear, Packing};
+// __sfg_upstream_begin
     use p3_baby_bear::BabyBear as Upstream;
-    use p3_field::{PackedValue, PrimeCharacteristicRing, PrimeField32};
+    use p3_field::PrimeField32;
+// __sfg_upstream_end
+    use p3_field::{PackedValue, PrimeCharacteristicRing};
 
     let pack = |words: &[u32]| Packing::from_fn(|i| BabyBear::from_montgomery(words[i]).unwrap());
     let x = pack(a);
@@ -59,18 +62,22 @@ fn check_packing(a: &[u32], b: &[u32]) {
     let results = [x + y, x - y, x * y, -x, x.double(), x.square(), x.halve()];
     for lane in 0..Packing::WIDTH {
         let packed = results.map(|value| value.as_slice()[lane].to_montgomery());
+// __sfg_upstream_begin
         let x = Upstream::from_u32(decode(a[lane]) as u32);
         let y = Upstream::from_u32(decode(b[lane]) as u32);
         let upstream = [x + y, x - y, x * y, -x, x.double(), x.square(), x.halve()];
+// __sfg_upstream_end
         assert_eq!(packed, scalar_results(a[lane], b[lane]));
         assert_eq!(
             packed.map(decode),
             canonical_results(decode(a[lane]), decode(b[lane]))
         );
+// __sfg_upstream_begin
         assert_eq!(
             packed.map(|word| decode(word) as u32),
             upstream.map(|value| value.as_canonical_u32())
         );
+// __sfg_upstream_end
     }
 }
 

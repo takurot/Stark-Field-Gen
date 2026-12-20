@@ -199,10 +199,13 @@ pub fn package_versions(files: &[(&str, String)]) -> Result<(String, String), St
     Ok((rust_version.into(), p3_field_version.into()))
 }
 
-pub fn compatibility(verified: bool, plonky3: bool) -> Vec<&'static str> {
-    if verified && plonky3 {
-        vec!["trait", "type_substitution", "wire"]
+pub fn compatibility(verified: bool, plonky3: bool, custom: bool) -> Vec<&'static str> {
+    if !verified || !plonky3 {
+        return Vec::new();
+    }
+    if custom {
+        vec!["trait"]
     } else {
-        Vec::new()
+        vec!["trait", "type_substitution", "wire"]
     }
 }
