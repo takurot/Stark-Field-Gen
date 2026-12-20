@@ -29,6 +29,28 @@ jobs:
       - name: Axiom check rejects the negative cases
         run: scripts/check-axiom-negatives.sh
       - run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: conformance-*
+          path: target/conformance
+          merge-multiple: true
+      - name: Verify, generate, and audit the custom prime
+        run: |
+          cargo build --locked
+          scripts/check-phase-four.sh target/debug/stark-field-gen target/conformance target/phase-four
+      - uses: actions/upload-artifact@v7
+        with:
+          name: generated-custom-prime
+          path: target/phase-four/crate/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: custom-prime-verification
+          path: |
+            target/phase-four/verified-manifest.json
+            target/phase-four/audit.log
+            target/phase-four/consumer.log
+          if-no-files-found: error
       - name: Proof to tested crate
         run: scripts/pipeline.sh
       - name: Configured BabyBear crate
@@ -143,11 +165,6 @@ jobs:
           grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/goldilocks-fallback.log
           grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/goldilocks-fallback.log
 
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: conformance-*
-          path: target/conformance
-          merge-multiple: true
       - name: Select packing using current native conformance
         run: |
           set -o pipefail
@@ -706,3 +723,102 @@ jobs:
         run: |
           python3 scripts/report-phase-three.py evidence/benchmarks docs/acceptance/goldilocks-neon.json \
             >> "$GITHUB_STEP_SUMMARY"
+
+  custom-prime:
+    needs: lean
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: fallback
+            width: 1
+            runner: ubuntu-latest
+            rustflags: -C target-cpu=x86-64
+          - backend: avx2
+            width: 8
+            runner: ubuntu-latest
+            rustflags: -C target-cpu=x86-64-v3
+          - backend: avx512
+            width: 16
+            runner: ubuntu-latest
+            rustflags: -C target-cpu=x86-64-v4
+          - backend: neon
+            width: 4
+            runner: ubuntu-24.04-arm
+            rustflags: -C target-cpu=generic -C target-feature=+neon
+    runs-on: ${{ matrix.runner }}
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+      SFG_EXPECT_BACKEND: ${{ matrix.backend }}
+      SFG_EXPECT_PACKING_WIDTH: ${{ matrix.width }}
+      SFG_BENCH_BACKEND: ${{ matrix.backend }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-custom-prime
+          path: target/custom-prime
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-koalabear
+          path: target/native-koalabear
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Exercise the selected backend and Plonky3 traits
+        run: |
+          set -o pipefail
+          if [[ "$SFG_EXPECT_BACKEND" == avx512 ]]; then
+            for feature in avx512f avx512dq avx512bw avx512cd avx512vl; do
+              grep -qw "$feature" /proc/cpuinfo
+            done
+          fi
+          manifest=target/custom-prime/Cargo.toml
+          cargo test --locked --all-features --manifest-path "$manifest" --lib \
+            -- packing::tests::selected_width_and_montgomery_range --exact \
+            | tee target/custom-selection.log
+          grep -Fx 'test packing::tests::selected_width_and_montgomery_range ... ok' target/custom-selection.log
+          cargo test --locked --all-features --manifest-path "$manifest" --lib | tee target/custom-tests.log
+          for test in tests::boundary_pairs packing::differential_tests::montgomery_boundary_arithmetic \
+            packing::differential_tests::integer_conversion_boundaries \
+            packing::differential_tests::scalar_field_axioms_and_differential \
+            packing::differential_tests::packed_differential \
+            packing::plonky3_tests::pinned_field_and_packed_traits_compile \
+            packing::plonky3_tests::suite::field_tests::test_generator \
+            packing::plonky3_tests::suite::field_tests::test_field_axioms_proptest \
+            packing::plonky3_tests::offset_slice_and_interleave_match_lane_pattern; do
+            grep -Fx "test $test ... ok" target/custom-tests.log
+          done
+          if [[ "$SFG_EXPECT_BACKEND" != fallback ]]; then
+            grep -Fx "test packing::$SFG_EXPECT_BACKEND::tests::generated_interleave_selects_each_block ... ok" \
+              target/custom-tests.log
+          fi
+      - name: Compare against generated KoalaBear throughput
+        run: python3 scripts/bench-custom-prime.py target/custom-prime target/native-koalabear target/phase-four-performance
+      - name: Publish custom-prime throughput
+        if: always()
+        run: |
+          if test -f target/phase-four-performance/result.md; then
+            cat target/phase-four-performance/result.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: custom-prime-evidence-${{ matrix.backend }}-${{ github.run_attempt }}
+          path: |
+            target/custom-selection.log
+            target/custom-tests.log
+            target/phase-four-performance/result.md
+            target/phase-four-performance/benchmark-evidence.json
+            target/phase-four-performance/*/criterion.log
+            target/phase-four-performance/*/criterion/**/new/*.json
+
+  phase-four-acceptance:
+    if: always()
+    needs: [phase-three-acceptance, custom-prime]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require custom-prime and preset acceptance
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "- " + .key + " " + .value.result' <<< "$JOB_RESULTS" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success")' <<< "$JOB_RESULTS"

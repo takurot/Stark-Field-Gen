@@ -189,7 +189,9 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
       walkViolations "constants" env `StarkFieldGen.Manifest.koalaBearConstants ++
       walkViolations "extensions" env `StarkFieldGen.Manifest.koalaBearExtensions ++
       walkViolations "constants" env `StarkFieldGen.Manifest.mersenne31Constants ++
-      walkViolations "extensions" env `StarkFieldGen.Manifest.mersenne31Extensions
+      walkViolations "extensions" env `StarkFieldGen.Manifest.mersenne31Extensions ++
+      (if env.contains `StarkFieldGen.CustomField.constants then
+        walkViolations "constants" env `StarkFieldGen.CustomField.constants else #[])
   let violations := (check.run {}).1
   for v in violations do
     IO.eprintln s!"FAIL [{v.scope}] {v.decl}: {v.detail}"
@@ -216,9 +218,10 @@ def run (extraRoots : Array Name) (registry : Name) (jsonReport : Bool := false)
 def main : List String → IO UInt32
   | [] => run #[] ``StarkFieldGen.allCerts
   | ["--json"] => run #[] ``StarkFieldGen.allCerts true
+  | ["--json", module, registry] => run #[module.toName] registry.toName true
   | [module, registry] => run #[module.toName] registry.toName
   | _ => do
-    IO.eprintln "usage: lake exe axiomcheck [--json | MODULE REGISTRY]"
+    IO.eprintln "usage: lake exe axiomcheck [--json] [MODULE REGISTRY]"
     return 2
 
 end StarkFieldGen.Audit

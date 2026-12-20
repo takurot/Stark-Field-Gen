@@ -1,0 +1,19 @@
+[package]
+name = "verified-custom-prime"
+version = "0.1.0"
+edition = "2021"
+
+[field]
+name = "CustomPrime"
+modulus = "0x7e000001"
+representation = "montgomery"
+
+[targets]
+architectures = ["avx2", "avx512", "neon", "fallback"]
+
+[integrations]
+plonky3_compat = true
+serde = true
+bytemuck = true
+rand = true
+generate_benches = true

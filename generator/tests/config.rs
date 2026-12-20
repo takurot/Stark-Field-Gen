@@ -65,6 +65,19 @@ fn validates_config_before_proving_or_generating() {
         assert!(error.contains(key), "{key}: {error}");
     }
 
+    let custom_prime = VALID
+        .replace("BabyBear", "CustomPrime")
+        .replace("0x78000001", "0x7e000001");
+    assert!(check(&custom_prime).status.success());
+    for invalid in ["0x7e000003", "0x40000000", "0x80000001"] {
+        assert_eq!(
+            check(&custom_prime.replace("0x7e000001", invalid))
+                .status
+                .code(),
+            Some(2)
+        );
+    }
+
     let wrong_representation = check(&alias.replace("non_canonical", "montgomery"));
     assert_eq!(wrong_representation.status.code(), Some(2));
     assert!(String::from_utf8(wrong_representation.stderr)

@@ -3,6 +3,7 @@
 
 pub mod backend;
 pub mod config;
+pub mod custom_prime;
 pub mod ir;
 pub mod manifest;
 pub mod print;

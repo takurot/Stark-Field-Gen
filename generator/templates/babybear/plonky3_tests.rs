@@ -1,7 +1,8 @@
+// __sfg_upstream_begin
 use p3_baby_bear::BabyBear as Upstream;
+// __sfg_upstream_end
 use p3_field::{
-    Field, PackedFieldPow2, PrimeCharacteristicRing, PrimeField32, RawDataSerializable,
-    TwoAdicField,
+    Field, PackedFieldPow2, PrimeCharacteristicRing, PrimeField32, TwoAdicField,
 };
 
 use super::{BabyBear, Packing};
@@ -23,6 +24,7 @@ fn pinned_field_and_packed_traits_compile() {
     assert_eq!(BabyBear::two_adic_generator(0), BabyBear::ONE);
 }
 
+// __sfg_upstream_begin
 #[test]
 fn serde_and_raw_bytes_match_pinned_upstream() {
     super::assert_test_backend();
@@ -62,6 +64,7 @@ fn serde_and_raw_bytes_match_pinned_upstream() {
     assert!(bincode::deserialize::<Upstream>(&crate::MODULUS.to_le_bytes()).is_err());
 }
 
+// __sfg_upstream_end
 mod suite {
     use super::BabyBear;
     use p3_field::PrimeCharacteristicRing;
@@ -81,6 +84,9 @@ mod suite {
     );
     p3_field_testing::test_prime_field!(crate::packing::BabyBear);
 }
+
+// __sfg_upstream_begin
+use p3_field::RawDataSerializable;
 
 #[test]
 fn packed_arithmetic_matches_upstream() {
@@ -166,3 +172,4 @@ fn raw_data_streams_match_upstream() {
             ]))
     );
 }
+// __sfg_upstream_end

@@ -84,6 +84,23 @@ generated crate. The `integrations.bytemuck` and `integrations.rand` settings
 enable byte inspection and rejection sampling, respectively. The Plonky3
 adapter provides the pinned BabyBear binomial extensions of degrees 4, 5, and 8.
 
+## Custom Montgomery fields
+
+Use a prime strictly between 2³⁰ and 2³¹. The generator routes the four preset moduli
+to their preset implementations. Start with [the custom configuration](examples/custom-prime.toml)
+and choose your modulus, package name, and backends.
+
+```sh
+cargo run --locked -- verify --config examples/custom-prime.toml
+cargo run --locked -- generate --config examples/custom-prime.toml --out target/custom-prime
+```
+
+The generated `packing::CustomPrime` implements the pinned Plonky3 traits, including
+`TwoAdicField`. Custom crates provide trait compatibility only. Their tests use a mathematical
+reference for field arithmetic, and their provenance records the hashes of the generated Lean
+certificate source and manifest driver. To audit the output, pass the same configuration,
+generator revision, and any native conformance records used for `generate`.
+
 ## Roadmap
 
 | Phase | Scope |

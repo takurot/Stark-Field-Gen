@@ -1,8 +1,10 @@
+// __sfg_ntt_size_helper
 fn compare_ntt<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
     let left = inputs::<F>(17);
+    // __sfg_ntt_limit
     let dft = Radix2Dit::<F>::default();
     let mut group = criterion.benchmark_group("ntt");
-    group.throughput(Throughput::Elements(KERNEL_ELEMENTS as u64));
+    group.throughput(Throughput::Elements(__sfg_ntt_length as u64));
     group.bench_function(name, |bencher| {
         bencher.iter_batched(
             || left.to_vec(),
@@ -12,6 +14,7 @@ fn compare_ntt<F: TwoAdicField>(criterion: &mut Criterion, name: &str) {
     });
 }
 
+// __sfg_upstream_begin
 fn validate_ntt() {
     assert_eq!(
         Radix2Dit::<Generated>::default()
@@ -26,3 +29,4 @@ fn validate_ntt() {
             .collect::<Vec<_>>()
     );
 }
+// __sfg_upstream_end

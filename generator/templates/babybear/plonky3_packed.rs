@@ -160,4 +160,6 @@ unsafe impl PackedFieldPow2 for Packed {
     }
 }
 
+// __sfg_extension_begin
 include!("plonky3_packed_extensions.rs");
+// __sfg_extension_end

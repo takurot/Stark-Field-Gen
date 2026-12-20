@@ -45,7 +45,7 @@ elab "cert% " c:ident : term => do
     throwErrorAt c "`{n}` has type{indentExpr ty}\nwhich is not a `VerifiedOp`"
   return mkAppN (Lean.mkConst ``CertEntry.mk) (#[toExpr n] ++ ty.getAppArgs ++ #[Lean.mkConst n])
 
-private def montyMulCert {p mu : ℕ} (params : Monty.Params p mu)
+def montyMulCert {p mu : ℕ} (params : Monty.Params p mu)
     (typed : wellTyped (mulProg p mu) = true)
     (sig : (mulProg p mu).sig? = some ([.u32, .u32], [.u32])) :
     VerifiedOp p .monty .scalar .mul where
@@ -58,25 +58,25 @@ private def montyMulCert {p mu : ℕ} (params : Monty.Params p mu)
     cases hc'
     exact ⟨c, hc, hV, hI⟩⟩
 
-private def montyScalarCert {p mu : ℕ} (params : Monty.Params p mu) (kind : ScalarRecipeKind) :
+def montyScalarCert {p mu : ℕ} (params : Monty.Params p mu) (kind : ScalarRecipeKind) :
     VerifiedOp p .monty .scalar (.scalarRecipe kind) where
   params := ⟨mu, params⟩
   prog := .scalarRecipe ⟨kind, p, mu⟩
   spec := scalarRecipe_correct params kind
 
-private def montyAVX2Cert {p mu : ℕ} (params : Monty.Params p mu) (kind : PackedRecipeKind) :
+def montyAVX2Cert {p mu : ℕ} (params : Monty.Params p mu) (kind : PackedRecipeKind) :
     VerifiedOp p .monty .avx2 (.packedRecipe kind) where
   params := ⟨mu, params⟩
   prog := .avx2Recipe ⟨kind, p, mu⟩
   spec := avx2Recipe_correct params kind
 
-private def montyAVX512Cert {p mu : ℕ} (params : Monty.Params p mu) (kind : PackedRecipeKind) :
+def montyAVX512Cert {p mu : ℕ} (params : Monty.Params p mu) (kind : PackedRecipeKind) :
     VerifiedOp p .monty .avx512 (.packedRecipe kind) where
   params := ⟨mu, params⟩
   prog := .avx512Recipe ⟨kind, p, mu⟩
   spec := avx512Recipe_correct params kind
 
-private def montyNEONCert {p mu : ℕ} (params : Monty.Params p mu) (kind : PackedRecipeKind) :
+def montyNEONCert {p mu : ℕ} (params : Monty.Params p mu) (kind : PackedRecipeKind) :
     VerifiedOp p .monty .neon (.packedRecipe kind) where
   params := ⟨mu, params⟩
   prog := .neonRecipe ⟨kind, p, mu⟩

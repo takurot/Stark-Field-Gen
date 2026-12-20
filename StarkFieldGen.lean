@@ -7,6 +7,7 @@ import StarkFieldGen.IR.AVX512
 import StarkFieldGen.IR.NEON
 import StarkFieldGen.Field.Monty
 import StarkFieldGen.Field.PowMod
+import StarkFieldGen.Field.CustomPrime
 import StarkFieldGen.Field.BabyBear
 import StarkFieldGen.Field.BabyBearExtensionData
 import StarkFieldGen.Field.KoalaBearExtensionData

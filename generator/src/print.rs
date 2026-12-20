@@ -10,7 +10,7 @@ use crate::config::Integrations;
 use crate::ir::{Hex, Op, Operand, Ty};
 use crate::manifest::{
     BinomialExtension, Collated, CollatedCode, Mersenne31Constants, ScalarRecipeKind,
-    TwoAdicConstants, GOLDILOCKS_MODULUS, KOALABEAR_MODULUS, MERSENNE31_MODULUS,
+    TwoAdicConstants, BABYBEAR_MUL, GOLDILOCKS_MODULUS, KOALABEAR_MODULUS, MERSENNE31_MODULUS,
 };
 
 /// The Rust expression for one instruction, from its printed operands.
@@ -584,7 +584,12 @@ pub fn print_package(
     let goldilocks = collated
         .first()
         .is_some_and(|op| op.required.modulus == GOLDILOCKS_MODULUS);
-    let cargo_toml = if goldilocks {
+    let custom = collated.first().is_some_and(|op| {
+        op.required.modulus != BABYBEAR_MUL.modulus && !koala_bear && !mersenne31 && !goldilocks
+    });
+    let cargo_toml = if custom {
+        remove_custom_dependencies(BABYBEAR_TOML, " =")
+    } else if goldilocks {
         BABYBEAR_TOML.replace("p3-baby-bear =", "p3-goldilocks =")
     } else if mersenne31 {
         BABYBEAR_TOML.replace("p3-baby-bear =", "p3-mersenne-31 =")
@@ -595,7 +600,7 @@ pub fn print_package(
     };
     let cargo_toml = package_metadata(&cargo_toml, name, version)
         .replace("edition = \"2021\"", &format!("edition = \"{edition}\""));
-    let cargo_lock = lockfile(name, version, koala_bear, mersenne31, goldilocks);
+    let cargo_lock = lockfile(name, version, koala_bear, mersenne31, goldilocks, custom);
     vec![
         ("Cargo.toml", cargo_toml),
         ("Cargo.lock", cargo_lock),
@@ -607,25 +612,26 @@ pub fn print_package(
             } else if goldilocks {
                 include_str!("../templates/goldilocks/tests.rs").to_owned()
             } else {
-                montgomery_mul_tests(koala_bear)
+                montgomery_mul_tests(koala_bear, custom)
             },
         ),
     ]
 }
 
-fn montgomery_mul_tests(koala_bear: bool) -> String {
+fn montgomery_mul_tests(koala_bear: bool, custom: bool) -> String {
+    let template = upstream_section(MUL_TESTS, !custom);
     if !koala_bear {
-        return MUL_TESTS.to_owned();
+        return template;
     }
-    let start = MUL_TESTS
+    let start = template
         .find("    let vectors:")
         .expect("fixed vector table");
-    let end = MUL_TESTS
+    let end = template
         .find("    for (a, b, expected)")
         .expect("fixed vector check");
-    let mut tests = MUL_TESTS[..start].replace("0xffffffe is R mod p", "0x1fffffe is R mod p");
+    let mut tests = template[..start].replace("0xffffffe is R mod p", "0x1fffffe is R mod p");
     tests.push_str(include_str!("../templates/koalabear_mul_vectors.rs"));
-    tests.push_str(&MUL_TESTS[end..]);
+    tests.push_str(&template[end..]);
     tests
 }
 
@@ -645,8 +651,30 @@ fn lockfile(
     koala_bear: bool,
     mersenne31: bool,
     goldilocks: bool,
+    custom: bool,
 ) -> String {
-    let template = if goldilocks {
+    let template = if custom {
+        let template = BABYBEAR_LOCK
+            .split("\n[[package]]\n")
+            .filter(|section| {
+                ![
+                    "bincode",
+                    "p3-baby-bear",
+                    "p3-mds",
+                    "p3-monty-31",
+                    "p3-poseidon1",
+                    "p3-poseidon2",
+                    "p3-symmetric",
+                    "thiserror",
+                    "thiserror-impl",
+                ]
+                .iter()
+                .any(|name| section.starts_with(&format!("name = {name:?}\n")))
+            })
+            .collect::<Vec<_>>()
+            .join("\n[[package]]\n");
+        remove_custom_dependencies(&template, ",")
+    } else if goldilocks {
         BABYBEAR_LOCK
             .split("\n[[package]]\n")
             .filter(|section| {
@@ -728,6 +756,42 @@ fn lockfile(
     lock
 }
 
+fn remove_custom_dependencies(text: &str, suffix: &str) -> String {
+    ["p3-baby-bear", "bincode"]
+        .iter()
+        .fold(text.to_owned(), |text, dependency| {
+            text.split_inclusive('\n')
+                .filter(|line| {
+                    !line.starts_with(&format!("{dependency}{suffix}"))
+                        && !line.starts_with(&format!(" {dependency:?}{suffix}"))
+                })
+                .collect()
+        })
+}
+
+fn template_section(text: &str, section: &str, include: bool) -> String {
+    let begin = format!("// __sfg_{section}_begin");
+    let end = format!("// __sfg_{section}_end");
+    let mut emit = true;
+    text.split_inclusive('\n')
+        .filter(|line| {
+            if line.trim_end() == begin {
+                emit = include;
+                false
+            } else if line.trim_end() == end {
+                emit = true;
+                false
+            } else {
+                emit
+            }
+        })
+        .collect()
+}
+
+pub fn upstream_section(text: &str, include: bool) -> String {
+    template_section(text, "upstream", include)
+}
+
 fn locked_field<'a>(line: &'a str, field: &str) -> Option<&'a str> {
     let (key, value) = line.split_once(" = ")?;
     (key == field)
@@ -756,8 +820,19 @@ pub fn configure_features(toml: &mut String, integrations: &Integrations) {
 }
 
 fn print_plonky3_tests(body: &str, field: &str) -> String {
-    let mut packing =
-        include_str!("../templates/plonky3_packing_tests.rs").replace("__sfg_field", field);
+    let upstream = field != "CustomPrime";
+    let body = upstream_section(body, upstream);
+    let mut packing = upstream_section(
+        include_str!("../templates/plonky3_packing_tests.rs"),
+        upstream,
+    )
+    .replace("__sfg_field", field);
+    if !upstream {
+        packing = packing.replace(
+            "offset_slice_and_interleave_match_the_pinned_packing",
+            "offset_slice_and_interleave_match_lane_pattern",
+        );
+    }
     if field == "Goldilocks" {
         packing = packing.replace("u32", "u64");
     }
@@ -768,16 +843,27 @@ pub fn print_packing(
     backends: &[ApprovedBackend],
     collated: &[Collated],
 ) -> Vec<(&'static str, String)> {
+    let custom_modulus = collated
+        .first()
+        .map(|op| op.required.modulus)
+        .filter(|&modulus| ![BABYBEAR_MUL.modulus, KOALABEAR_MODULUS].contains(&modulus));
     let (selection, build) = backend::print_selection(backends, "BabyBear", 32);
     let mut files = vec![
         (
             "src/packing.rs",
-            include_str!("../templates/babybear/packing.rs").into(),
+            template_section(
+                include_str!("../templates/babybear/packing.rs"),
+                "extension",
+                custom_modulus.is_none(),
+            ),
         ),
         ("src/packing_backend.rs", selection),
         (
             "src/differential_tests.rs",
-            include_str!("../templates/babybear/differential_tests.rs").into(),
+            upstream_section(
+                include_str!("../templates/babybear/differential_tests.rs"),
+                custom_modulus.is_none(),
+            ),
         ),
         (
             "src/babybear_traits.rs",
@@ -789,10 +875,14 @@ pub fn print_packing(
         ),
         (
             "src/plonky3_tests.rs",
-            print_plonky3_tests(
-                include_str!("../templates/babybear/plonky3_tests.rs"),
-                "BabyBear",
-            ),
+            if let Some(modulus) = custom_modulus {
+                print_custom_plonky3_tests(modulus)
+            } else {
+                print_plonky3_tests(
+                    include_str!("../templates/babybear/plonky3_tests.rs"),
+                    "BabyBear",
+                )
+            },
         ),
     ];
     if let Some(build) = build {
@@ -806,11 +896,42 @@ pub fn print_packing(
         ));
         files.push((
             "src/plonky3_packed.rs",
-            include_str!("../templates/babybear/plonky3_packed.rs").into(),
+            template_section(
+                include_str!("../templates/babybear/plonky3_packed.rs"),
+                "extension",
+                custom_modulus.is_none(),
+            ),
         ));
     }
     files.extend(print_native_packing(backends, collated, false));
+    if custom_modulus.is_some() {
+        for (_, source) in &mut files {
+            *source = source.replace("BabyBear", "CustomPrime");
+        }
+    }
     files
+}
+
+fn print_custom_plonky3_tests(modulus: u64) -> String {
+    let mut tests = print_plonky3_tests(
+        include_str!("../templates/babybear/plonky3_tests.rs"),
+        "CustomPrime",
+    );
+    let start = tests.find("        &[\n").expect("field suite factors");
+    let end = tests[start..]
+        .find("        ]")
+        .expect("field suite factors end")
+        + start;
+    let mut factors = String::from("        &[\n");
+    for (prime, multiplicity) in crate::custom_prime::factor_prime_minus_one(modulus) {
+        writeln!(
+            factors,
+            "            (num_bigint::BigUint::from({prime}u32), {multiplicity}),"
+        )
+        .unwrap();
+    }
+    tests.replace_range(start..end, &factors);
+    tests
 }
 
 pub fn print_mersenne_packing(
@@ -863,9 +984,13 @@ pub fn print_mersenne_packing(
     if let Some(build) = build {
         files.push((
             "src/plonky3_packed.rs",
-            include_str!("../templates/babybear/plonky3_packed.rs")
-                .replace("BabyBear", "Mersenne31")
-                .replace(", PackedValue,", ","),
+            template_section(
+                include_str!("../templates/babybear/plonky3_packed.rs"),
+                "extension",
+                true,
+            )
+            .replace("BabyBear", "Mersenne31")
+            .replace(", PackedValue,", ","),
         ));
         files.push((
             "src/plonky3_packed_extensions.rs",
@@ -945,9 +1070,13 @@ pub fn print_goldilocks_packing(
             ("src/packed_ops.rs", backend::goldilocks_packed_ops()),
             (
                 "src/plonky3_packed.rs",
-                include_str!("../templates/babybear/plonky3_packed.rs")
-                    .replace("BabyBear", "Goldilocks")
-                    .replace(", PackedValue,", ","),
+                template_section(
+                    include_str!("../templates/babybear/plonky3_packed.rs"),
+                    "extension",
+                    true,
+                )
+                .replace("BabyBear", "Goldilocks")
+                .replace(", PackedValue,", ","),
             ),
             (
                 "src/plonky3_packed_extensions.rs",
@@ -1087,6 +1216,7 @@ pub fn print_extensions(extensions: &[BinomialExtension]) -> Vec<(&'static str, 
     ]
 }
 
+pub const CUSTOM_CONSTANT_TESTS: &str = include_str!("../templates/custom_constants_tests.rs");
 pub const CONSTANT_TESTS: &str = include_str!("../templates/babybear/constants_tests.rs");
 
 pub fn print_montgomery_constants(constants: &TwoAdicConstants) -> String {

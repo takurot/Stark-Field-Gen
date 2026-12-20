@@ -35,6 +35,13 @@ pub struct Field {
     pub representation: Representation,
 }
 
+impl Field {
+    /// Whether this field requires a custom certificate, after configuration validation.
+    pub fn is_custom(&self) -> bool {
+        !PRESETS.iter().any(|&(_, modulus)| modulus == self.modulus)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Representation {

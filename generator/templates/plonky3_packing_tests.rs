@@ -3,7 +3,9 @@ fn offset_slice_and_interleave_match_the_pinned_packing() {
     use p3_field::PackedValue;
 
     super::assert_test_backend();
+// __sfg_upstream_begin
     type UpstreamPacking = <Upstream as Field>::Packing;
+// __sfg_upstream_end
     let width = Packing::WIDTH;
     #[repr(align(64))]
     struct Aligned([__sfg_field; 17]);
@@ -32,6 +34,7 @@ fn offset_slice_and_interleave_match_the_pinned_packing() {
             assert_eq!(left.as_slice()[lane].as_canonical_u32(), expected_left as u32);
             assert_eq!(right.as_slice()[lane].as_canonical_u32(), expected_right as u32);
         }
+// __sfg_upstream_begin
         if width == UpstreamPacking::WIDTH {
             let x = UpstreamPacking::from_fn(|i| Upstream::from_u32(i as u32));
             let y = UpstreamPacking::from_fn(|i| Upstream::from_u32((width + i) as u32));
@@ -47,5 +50,6 @@ fn offset_slice_and_interleave_match_the_pinned_packing() {
                 );
             }
         }
+// __sfg_upstream_end
     }
 }

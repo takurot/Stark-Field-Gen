@@ -1,6 +1,8 @@
 extern crate r#__sfg_package as generated;
 extern crate criterion;
+// __sfg_upstream_begin
 extern crate p3_baby_bear;
+// __sfg_upstream_end
 // __sfg_ntt_extern
 extern crate p3_field;
 
@@ -8,7 +10,9 @@ use std::{hint::black_box, time::Duration};
 
 use criterion::{Criterion, Throughput};
 use generated::packing::{BabyBear as Generated, BACKEND_ID};
+// __sfg_upstream_begin
 use p3_baby_bear::BabyBear as Upstream;
+// __sfg_upstream_end
 // __sfg_ntt_imports
 use p3_field::{Field, PackedValue, PrimeCharacteristicRing};
 
@@ -110,8 +114,11 @@ fn compare<F: Field>(criterion: &mut Criterion, name: &str) {
 
 fn main() {
     let generated_width = <Generated as Field>::Packing::WIDTH;
+// __sfg_upstream_begin
     let upstream_width = <Upstream as Field>::Packing::WIDTH;
+// __sfg_upstream_end
     let expected = std::env::var("SFG_BENCH_BACKEND").unwrap_or_else(|_| BACKEND_ID.to_owned());
+// __sfg_upstream_begin
     let packed_bytes = upstream_width * std::mem::size_of::<Upstream>();
     let upstream_backend = if upstream_width == 1 {
         "fallback"
@@ -123,6 +130,7 @@ fn main() {
             (_, _) => panic!("unsupported upstream packing width {}", upstream_width),
         }
     };
+// __sfg_upstream_end
     assert_eq!(BACKEND_ID, expected);
     let expected_bytes = match expected.as_str() {
         "fallback" => std::mem::size_of::<Generated>(),
@@ -133,7 +141,11 @@ fn main() {
     };
     assert_eq!(generated_width * std::mem::size_of::<Generated>(), expected_bytes);
     // __sfg_ntt_validate
+// __sfg_upstream_begin
     println!("SFG_BENCH_METADATA generated={BACKEND_ID}/{generated_width} upstream={upstream_backend}/{upstream_width} arithmetic_elements={ARITHMETIC_ELEMENTS} kernel_elements={KERNEL_ELEMENTS} samples={SAMPLES}");
+// __sfg_upstream_end
+    // __sfg_custom_metadata
+    // __sfg_ntt_metadata
 
     let mut criterion = Criterion::default()
         .sample_size(SAMPLES)
@@ -143,7 +155,9 @@ fn main() {
         .configure_from_args();
     compare::<Generated>(&mut criterion, "generated");
     // __sfg_generated_ntt
+// __sfg_upstream_begin
     compare::<Upstream>(&mut criterion, "upstream");
     // __sfg_upstream_ntt
+// __sfg_upstream_end
     criterion.final_summary();
 }
