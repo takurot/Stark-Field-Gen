@@ -1,0 +1,94 @@
+name: Audit a Stark Field crate
+description: Regenerate and audit a Stark Field crate at a trusted generator commit.
+inputs:
+  crate:
+    description: Candidate crate directory. Relative paths start at GITHUB_WORKSPACE.
+    required: true
+  config:
+    description: Path to the original configuration from a trusted source.
+    required: true
+  generator-rev:
+    description: Full lowercase commit SHA from takurot/Stark-Field-Gen.
+    required: true
+  conformance-dir:
+    description: Path to trusted native conformance records, if generation used them.
+    required: false
+outputs:
+  exit-code:
+    description: Exit status returned by the audit command.
+    value: ${{ steps.audit.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - name: Check out the trusted generator
+      id: checkout
+      shell: bash
+      env:
+        GENERATOR_REV: ${{ inputs.generator-rev }}
+      run: |
+        if [[ ! "$GENERATOR_REV" =~ ^[0-9a-f]{40}$ ]]; then
+          echo 'generator-rev must be a full lowercase commit SHA' >&2
+          exit 2
+        fi
+
+        source_dir=$(mktemp -d "$RUNNER_TEMP/stark-field-gen.XXXXXXXX")
+        git -C "$source_dir" init --quiet
+        git -C "$source_dir" fetch --quiet --depth=1 https://github.com/takurot/Stark-Field-Gen.git "$GENERATOR_REV"
+        git -C "$source_dir" checkout --quiet --detach FETCH_HEAD
+        test "$(git -C "$source_dir" rev-parse HEAD)" = "$GENERATOR_REV"
+        printf 'path=%s\n' "$source_dir" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Lean
+      uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1
+      with:
+        lake-package-directory: ${{ steps.checkout.outputs.path }}
+        auto-config: false
+        use-github-cache: false
+        use-mathlib-cache: true
+
+    - name: Build the trusted generator
+      shell: bash
+      working-directory: ${{ steps.checkout.outputs.path }}
+      run: |
+        rustup show active-toolchain || rustup toolchain install
+        cargo build --locked --target-dir target
+
+    - name: Audit the candidate crate
+      id: audit
+      shell: bash
+      working-directory: ${{ steps.checkout.outputs.path }}
+      env:
+        CRATE: ${{ inputs.crate }}
+        CONFIG: ${{ inputs.config }}
+        GENERATOR_REV: ${{ inputs.generator-rev }}
+        CONFORMANCE_DIR: ${{ inputs.conformance-dir }}
+      run: |
+        if [[ -z "$CRATE" || -z "$CONFIG" ]]; then
+          echo 'crate and config are required' >&2
+          exit 2
+        fi
+
+        [[ "$CRATE" = /* ]] || CRATE="$GITHUB_WORKSPACE/$CRATE"
+        [[ "$CONFIG" = /* ]] || CONFIG="$GITHUB_WORKSPACE/$CONFIG"
+        args=(audit --crate "$CRATE" --config "$CONFIG" --generator-rev "$GENERATOR_REV")
+        if [[ -n "$CONFORMANCE_DIR" ]]; then
+          [[ "$CONFORMANCE_DIR" = /* ]] || CONFORMANCE_DIR="$GITHUB_WORKSPACE/$CONFORMANCE_DIR"
+          args+=(--conformance-dir "$CONFORMANCE_DIR")
+        fi
+
+        stop_token=$(openssl rand -hex 32)
+        printf '::stop-commands::%s\n' "$stop_token"
+        code=0
+        target/debug/stark-field-gen "${args[@]}" || code=$?
+        printf '::%s::\n' "$stop_token"
+        printf 'exit-code=%s\n' "$code" >> "$GITHUB_OUTPUT"
+
+    - name: Report the audit result
+      shell: bash
+      env:
+        AUDIT_EXIT_CODE: ${{ steps.audit.outputs.exit-code }}
+      run: exit "$AUDIT_EXIT_CODE"
+
+branding:
+  icon: shield
+  color: blue
