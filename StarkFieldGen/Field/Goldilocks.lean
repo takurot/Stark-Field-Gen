@@ -189,6 +189,42 @@ theorem double_correct {a : ℕ} (ha : a ∈ V) :
 def reduceProduct (lo hi : ℕ) : ℕ :=
   add (sub lo (hi / limb)) (hi % limb * epsilon)
 
+/-- The high limb bounds rule out a second borrow or carry in product reduction. -/
+theorem reduceProduct_single_corrections {lo hi : ℕ}
+    (hlo : lo < radix) (hhi : hi < radix) :
+    reduceProduct lo hi =
+      let q := hi / limb
+      let t := if q ≤ lo then lo - q else radix + lo - q - epsilon
+      let s := t + (hi % limb * epsilon)
+      if s < radix then s else s - radix + epsilon := by
+  have hquot : hi / limb ≤ epsilon := by
+    simp only [limb, epsilon, radix] at *
+    omega
+  have hrem : hi % limb ≤ epsilon := by
+    have h := Nat.mod_lt hi (by decide : 0 < limb)
+    simp only [epsilon] at *
+    omega
+  have hfold : hi % limb * epsilon ≤ radix - epsilon :=
+    (Nat.mul_le_mul_right epsilon hrem).trans (by decide)
+  have hs : sub lo (hi / limb) =
+      if hi / limb ≤ lo then lo - hi / limb else radix + lo - hi / limb - epsilon := by
+    unfold sub
+    split
+    · rfl
+    · rw [ite_eq_left (by simp only [radix, epsilon, limb] at *; omega)]
+  have ht : sub lo (hi / limb) < radix :=
+    (sub_correct (show lo ∈ V from hlo) (show hi / limb ∈ V from
+      lt_of_le_of_lt (Nat.div_le_self _ _) hhi)).1
+  change add (sub lo (hi / limb)) (hi % limb * epsilon) = _
+  dsimp only
+  rw [← hs]
+  have hrad : epsilon ≤ radix := by decide
+  by_cases h : sub lo (hi / limb) + hi % limb * epsilon < radix
+  · simp only [add, h, ite_true]
+  · have hsingle : sub lo (hi / limb) + hi % limb * epsilon - radix + epsilon < radix := by
+      omega
+    simp only [add, h, hsingle, ite_false, ite_true]
+
 def mul (a b : ℕ) : ℕ :=
   let product := a * b
   reduceProduct (product % radix) (product / radix)
@@ -216,6 +252,96 @@ theorem mul_product_fits {a b : ℕ} (ha : a ∈ V) (hb : b ∈ V) :
     a * b < 2 ^ 128 := by
   change a * b < radix * radix
   exact Nat.mul_lt_mul_of_lt_of_lt ha hb
+
+/-- The equal cross products in a square share a single 32-bit multiplication. -/
+theorem square_words (a : ℕ) :
+    let lo := a % limb
+    let hi := a / limb
+    let ll := lo * lo
+    let cross := lo * hi
+    let hh := hi * hi
+    (ll + cross * 2 ^ 33) % radix = a * a % radix ∧
+      hh + (cross + ll / 2 ^ 33) / 2 ^ 31 = a * a / radix := by
+  let ll := (a % limb) * (a % limb)
+  let cross := (a % limb) * (a / limb)
+  let hh := (a / limb) * (a / limb)
+  let middle := cross + ll / 2 ^ 33
+  let low := ll % 2 ^ 33 + middle % 2 ^ 31 * 2 ^ 33
+  have hlow : low < radix := by
+    have h₁ := Nat.mod_lt ll (by decide : 0 < 2 ^ 33)
+    have h₂ := Nat.mod_lt middle (by decide : 0 < 2 ^ 31)
+    simp only [low, radix]
+    omega
+  have hsplit : ll + cross * 2 ^ 33 = low + radix * (middle / 2 ^ 31) := by
+    have h₁ := Nat.mod_add_div ll (2 ^ 33)
+    have h₂ := Nat.mod_add_div middle (2 ^ 31)
+    simp only [low, middle, radix] at *
+    omega
+  have hprod : a * a = ll + cross * 2 ^ 33 + hh * radix := by
+    calc
+      a * a = (a % limb + limb * (a / limb)) * (a % limb + limb * (a / limb)) := by
+        rw [Nat.mod_add_div]
+      _ = _ := by simp only [ll, cross, hh, limb, radix]; ring
+  have hfull : a * a = low + radix * (hh + middle / 2 ^ 31) := by
+    rw [hprod, hsplit]
+    ring
+  change (ll + cross * 2 ^ 33) % radix = a * a % radix ∧
+    hh + middle / 2 ^ 31 = a * a / radix
+  rw [hsplit, hfull]
+  simp only [radix] at *
+  omega
+
+/-- Combine four limb products with the carry from each cross term. -/
+theorem product_words (a b : ℕ) :
+    let ll := (a % limb) * (b % limb)
+    let lh := (a % limb) * (b / limb)
+    let hl := (a / limb) * (b % limb)
+    let hh := (a / limb) * (b / limb)
+    let t₀ := hl + ll / limb
+    let t₁ := lh + t₀ % limb
+    ll % limb + t₁ % limb * limb = a * b % radix ∧
+      hh + t₀ / limb + t₁ / limb = a * b / radix := by
+  let ll := (a % limb) * (b % limb)
+  let lh := (a % limb) * (b / limb)
+  let hl := (a / limb) * (b % limb)
+  let hh := (a / limb) * (b / limb)
+  let t₀ := hl + ll / limb
+  let t₁ := lh + t₀ % limb
+  let low := ll % limb + t₁ % limb * limb
+  have hlow : low < radix := by
+    have h₀ := Nat.mod_lt ll (by decide : 0 < limb)
+    have h₁ := Nat.mod_lt t₁ (by decide : 0 < limb)
+    simp only [low, limb, radix] at *
+    omega
+  have hcombine : a * b = low + radix * (hh + t₀ / limb + t₁ / limb) := by
+    have hrad : radix = limb * limb := rfl
+    calc
+      _ = (a % limb + limb * (a / limb)) * (b % limb + limb * (b / limb)) := by
+        simp only [Nat.mod_add_div]
+      _ = ll + (lh + hl) * limb + hh * radix := by
+        dsimp only [ll, lh, hl, hh]
+        rw [hrad]
+        ring
+      _ = ll % limb + limb * (lh + t₀) + hh * radix := by
+        have hll := Nat.mod_add_div ll limb
+        conv_lhs => rw [← hll]
+        dsimp only [t₀]
+        ring
+      _ = ll % limb + limb * (t₁ + limb * (t₀ / limb)) + hh * radix := by
+        have ht := Nat.mod_add_div t₀ limb
+        conv_lhs => rw [← ht]
+        dsimp only [t₁]
+        ring
+      _ = low + radix * (hh + t₀ / limb + t₁ / limb) := by
+        have ht := Nat.mod_add_div t₁ limb
+        conv_lhs => rw [← ht]
+        dsimp only [low]
+        rw [hrad]
+        ring
+  change low = a * b % radix ∧ hh + t₀ / limb + t₁ / limb = a * b / radix
+  rw [hcombine]
+  simp only [radix] at *
+  omega
 
 theorem mul_correct {a b : ℕ} (ha : a ∈ V) (hb : b ∈ V) :
     mul a b ∈ V ∧ interp (mul a b) = interp a * interp b := by

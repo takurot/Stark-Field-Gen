@@ -214,12 +214,24 @@ fn print_goldilocks_scalar(c: &Collated) -> String {
         "add" => {
             r#"#[inline]
 pub fn add(a: u64, b: u64) -> u64 {
-    let (sum, carry) = a.overflowing_add(b);
-    if !carry {
-        return sum;
+    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
+    if b < MODULUS {
+        // When b is canonical, adding EPSILON after a carry cannot carry again.
+        return add_single_carry(a, b);
+    } else {
+        core::hint::cold_path();
     }
-    let (sum, carry) = sum.overflowing_add(u64::from(u32::MAX));
-    if carry { sum + u64::from(u32::MAX) } else { sum }
+    let (sum, carry) = a.overflowing_add(b);
+    let (sum, carry) = sum.overflowing_add(u64::from(carry) * u64::from(u32::MAX));
+    if carry {
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        keep_second_correction_branch();
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+        core::hint::cold_path();
+        sum + u64::from(u32::MAX)
+    } else {
+        sum
+    }
 }
 "#
         }
@@ -227,11 +239,22 @@ pub fn add(a: u64, b: u64) -> u64 {
             r#"#[inline]
 pub fn sub(a: u64, b: u64) -> u64 {
     let (diff, borrow) = a.overflowing_sub(b);
-    if !borrow {
-        return diff;
+    let (diff, borrow) = diff.overflowing_sub(u64::from(borrow) * u64::from(u32::MAX));
+    if borrow {
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        keep_second_correction_branch();
+        diff - u64::from(u32::MAX)
+    } else {
+        diff
     }
-    let (diff, borrow) = diff.overflowing_sub(u64::from(u32::MAX));
-    if borrow { diff - u64::from(u32::MAX) } else { diff }
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+#[inline(always)]
+fn keep_second_correction_branch() {
+    // Keep code for the rare second correction outside the common butterfly path.
+    // SAFETY: The empty assembly has no operands and touches no flags, memory or stack.
+    unsafe { core::arch::asm!("", options(nomem, nostack, preserves_flags)); }
 }
 "#
         }
@@ -240,11 +263,50 @@ pub fn sub(a: u64, b: u64) -> u64 {
         "mul" => {
             r#"#[inline]
 pub fn mul(a: u64, b: u64) -> u64 {
+    const EPSILON: u64 = u32::MAX as u64;
     let product = u128::from(a) * u128::from(b);
     let hi = (product >> 64) as u64;
     let lo = product as u64;
-    let folded = u64::from(hi as u32) * u64::from(u32::MAX);
-    add(sub(lo, hi >> 32), folded)
+    // Goldilocks.reduceProduct_single_corrections proves that neither correction wraps.
+    let folded = u64::from(hi as u32) * EPSILON;
+    reduce_product_limbs(lo, hi >> 32, folded)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn reduce_product_limbs(lo: u64, high: u64, folded: u64) -> u64 {
+    let (mut difference, borrow) = lo.overflowing_sub(high);
+    if borrow {
+        core::hint::cold_path();
+        difference -= u64::from(u32::MAX);
+    }
+    add_single_carry(difference, folded)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn add_single_carry(mut sum: u64, mut correction: u64) -> u64 {
+    // SAFETY: Both operands are initialized registers. The 32-bit subtraction
+    // writes either zero or u32::MAX according to the carry flag.
+    unsafe {
+        core::arch::asm!(
+            "add {sum}, {correction}",
+            "sbb {correction:e}, {correction:e}",
+            sum = inout(reg) sum,
+            correction = inout(reg) correction,
+            options(pure, nomem, nostack),
+        );
+    }
+    sum + correction
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+fn reduce_product_limbs(lo: u64, high: u64, folded: u64) -> u64 {
+    let (difference, borrow) = lo.overflowing_sub(high);
+    let corrected = difference - u64::from(borrow) * u64::from(u32::MAX);
+    let (sum, carry) = corrected.overflowing_add(folded);
+    sum + u64::from(carry) * u64::from(u32::MAX)
 }
 "#
         }
@@ -880,7 +942,7 @@ pub fn print_goldilocks_packing(
     if let Some(build) = build {
         files.extend([
             ("build.rs", build),
-            ("src/packed_ops.rs", backend::PACKED_OPS.into()),
+            ("src/packed_ops.rs", backend::goldilocks_packed_ops()),
             (
                 "src/plonky3_packed.rs",
                 include_str!("../templates/babybear/plonky3_packed.rs")

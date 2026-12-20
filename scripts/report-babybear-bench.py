@@ -66,23 +66,28 @@ for op in operations:
         "ratio": ratio,
     }
     print(f"| {op} | {generated_rate:,.0f} | {upstream_rate:,.0f} | {ratio:.2%} | {verdict} |")
+record = {
+    "field": field,
+    "backend": generated,
+    "comparison": upstream,
+    "cpu": cpu,
+    "rustc": rustc,
+    "rustflags": flags,
+    "arithmetic_elements": int(arithmetic_size),
+    "kernel_elements": int(kernel_size),
+    "samples": int(samples),
+    "minimum_ratio": 0.95,
+    "pass": success,
+    "operations": results,
+}
+if revision := os.environ.get("GITHUB_SHA"):
+    record["revision"] = revision
+    record["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+    record["run_id"] = int(os.environ["GITHUB_RUN_ID"])
+(out / "benchmark-evidence.json").write_text(json.dumps(record, indent=2) + "\n")
 if decision:
-    (out / "neon-decision.json").write_text(json.dumps({
-        "backend": generated,
-        "comparison": upstream,
-        "cpu": cpu,
-        "rustc": rustc,
-        "rustflags": flags,
-        "arithmetic_elements": int(arithmetic_size),
-        "kernel_elements": int(kernel_size),
-        "samples": int(samples),
-        "minimum_ratio": 0.95,
-        "ship": success,
-        "operations": results,
-        "revision": os.environ.get("GITHUB_SHA"),
-        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
-        "run_id": os.environ.get("GITHUB_RUN_ID"),
-    }, indent=2) + "\n")
+    record["ship"] = success
+    (out / "neon-decision.json").write_text(json.dumps(record, indent=2) + "\n")
     print("\nNEON decision " + ("GO" if success else "NO-GO"))
     sys.exit(0)
 sys.exit(0 if success else 1)

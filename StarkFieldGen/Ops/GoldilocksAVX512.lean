@@ -46,6 +46,62 @@ def mul (a b : Lanes64) : Lanes64 :=
 
 def square (a : Lanes64) : Lanes64 := mul a a
 
+def addOnce (a b : Lanes64) : Lanes64 :=
+  let sum := addEpi64 a b
+  maskAddEpi64 sum (cmpltEpu64Mask sum a) sum (splat epsilon)
+
+def subOnce (a b : Lanes64) : Lanes64 :=
+  let diff := subEpi64 a b
+  maskSubEpi64 diff (cmpltEpu64Mask a b) diff (splat epsilon)
+
+private def canonicalize (a : Lanes64) : Lanes64 :=
+  maskSubEpi64 a (cmpgeEpu64Mask a (splat p)) a (splat p)
+
+def addCanonical (a b : Lanes64) : Lanes64 :=
+  let sum := addEpi64 a (canonicalize b)
+  maskSubEpi64 sum (cmpltEpu64Mask sum a) sum (splat p)
+
+def subCanonical (a b : Lanes64) : Lanes64 := subOnce a (canonicalize b)
+
+def negCanonical (a : Lanes64) : Lanes64 := subCanonical (splat 0) a
+
+def reduceOnce (lo hi : Lanes64) : Lanes64 :=
+  addOnce (subOnce lo (srliEpi64 32 hi)) (mul32 hi (splat epsilon))
+
+private def wideProductWords (a b upperA upperB : Lanes32) : Lanes64 × Lanes64 :=
+  let ll := mulEpu32 a b
+  let lh := mulEpu32 a upperB
+  let hl := mulEpu32 upperA b
+  let hh := mulEpu32 upperA upperB
+  let t₀ := addEpi64 hl (srliEpi64 32 ll)
+  let t₁ := addEpi64 lh (andLow t₀)
+  (addEpi64 (andLow ll) (slliEpi64 32 t₁),
+    addEpi64 (addEpi64 hh (srliEpi64 32 t₀)) (srliEpi64 32 t₁))
+
+private def wideProductFast (a b : Lanes64) : Lanes64 × Lanes64 :=
+  let wordsA := toLanes32 a
+  let wordsB := toLanes32 b
+  wideProductWords wordsA wordsB (movehdupPs wordsA) (movehdupPs wordsB)
+
+def mulOnce (a b : Lanes64) : Lanes64 :=
+  let (lo, hi) := wideProductFast a b
+  reduceOnce lo hi
+
+private def squareWords (a upper : Lanes32) : Lanes64 × Lanes64 :=
+  let ll := mulEpu32 a a
+  let cross := mulEpu32 a upper
+  let hh := mulEpu32 upper upper
+  let middle := addEpi64 cross (srliEpi64 33 ll)
+  (addEpi64 ll (slliEpi64 33 cross), addEpi64 hh (srliEpi64 31 middle))
+
+private def squareWide (a : Lanes64) : Lanes64 × Lanes64 :=
+  let words := toLanes32 a
+  squareWords words (movehdupPs words)
+
+def squareOnce (a : Lanes64) : Lanes64 :=
+  let (lo, hi) := squareWide a
+  reduceOnce lo hi
+
 def halve (a : Lanes64) : Lanes64 :=
   let half := srliEpi64 1 a
   maskAddEpi64 half (testEpi64Mask a (splat 1)) half (splat ((p + 1) / 2))
@@ -154,6 +210,129 @@ private theorem half_mul (k : Bool) (a b : Lanes64) :
   simp only [mul, half_add, half_sub, half_right, half_left, half_andLow, half_subWord] at *
   rw [lo, hi]
   rfl
+
+private theorem half_addOnce (k : Bool) (a b : Lanes64) :
+    half k (addOnce a b) = AVX2.addOnce (half k a) (half k b) := by
+  simp only [addOnce, masked_add, half_addWord, half_masked]
+  rfl
+
+private theorem half_subOnce (k : Bool) (a b : Lanes64) :
+    half k (subOnce a b) = AVX2.subOnce (half k a) (half k b) := by
+  simp only [subOnce, masked_sub, half_subWord, half_masked]
+  rfl
+
+private theorem subtract_modulus_eq_add_epsilon (a : Lanes64) (mask : Mask64) :
+    maskSubEpi64 a mask a (splat p) = maskAddEpi64 a mask a (splat epsilon) := by
+  funext i
+  simp only [maskSubEpi64, maskAddEpi64, splat, BitVec.sub_eq_add_neg]
+  rfl
+
+private theorem canonical_mask (a : Lanes64) :
+    cmpgeEpu64Mask a (splat p) = cmpltEpu64Mask (splat (p - 1)) a := by
+  unfold cmpgeEpu64Mask cmpltEpu64Mask
+  congr 1
+  funext i
+  simp only [splat, BitVec.ult_eq_decide, ← decide_not]
+  have hp : (BitVec.ofNat 64 p).toNat = p := by decide
+  have hprev : (BitVec.ofNat 64 (p - 1)).toNat = p - 1 := by decide
+  have h : (¬ (a i).toNat < p) ↔ p - 1 < (a i).toNat := by
+    rw [Nat.not_lt, Nat.lt_iff_add_one_le, Nat.sub_add_cancel (by decide : 1 ≤ p)]
+  simp only [hp, hprev, h]
+
+private theorem half_canonicalize (k : Bool) (a : Lanes64) :
+    half k (canonicalize a) = AVX2.canonicalize (half k a) := by
+  simp only [canonicalize, canonical_mask, subtract_modulus_eq_add_epsilon, masked_add,
+    half_addWord, half_masked]
+  rfl
+
+theorem addCanonical_equivalent (a b : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (addCanonical a b i).toNat (Goldilocks.add (a i).toNat (b i).toNat) := by
+  obtain ⟨k, j, rfl⟩ := everyLane i
+  change AVX2.Equivalent (half k (addCanonical a b) j).toNat _
+  rw [show addCanonical a b = addOnce a (canonicalize b) by
+    simp only [addCanonical, subtract_modulus_eq_add_epsilon, addOnce]]
+  simp only [half_addOnce, half_canonicalize]
+  exact AVX2.addCanonical_equivalent (half k a) (half k b) j
+
+theorem subCanonical_equivalent (a b : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (subCanonical a b i).toNat (Goldilocks.sub (a i).toNat (b i).toNat) := by
+  obtain ⟨k, j, rfl⟩ := everyLane i
+  change AVX2.Equivalent (half k (subCanonical a b) j).toNat _
+  simp only [subCanonical, half_subOnce, half_canonicalize]
+  exact AVX2.subCanonical_equivalent (half k a) (half k b) j
+
+theorem negCanonical_equivalent (a : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (negCanonical a i).toNat (Goldilocks.neg (a i).toNat) :=
+  subCanonical_equivalent (splat 0) a i
+
+private theorem half_reduceOnce (k : Bool) (lo hi : Lanes64) :
+    half k (reduceOnce lo hi) = AVX2.reduceOnce (half k lo) (half k hi) := by
+  simp only [reduceOnce, half_addOnce, half_subOnce, half_right, half_mul32]
+  rfl
+
+private theorem upperWord (a : Lanes64) (i : Fin 8) :
+    movehdupPs (toLanes32 a) (even i) = toLanes32 (srliEpi64 32 a) (even i) := by
+  have heven : (⟨(even i).val / 2, by omega⟩ : Fin 8) = i :=
+    Fin.ext (by simp [even])
+  have hodd : (⟨(odd i).val / 2, by omega⟩ : Fin 8) = i :=
+    Fin.ext (by simp only [odd]; omega)
+  have hoddBit : (odd i).val % 2 = 1 := by simp only [odd]; omega
+  have hevenBit : (even i).val % 2 = 0 := by simp [even]
+  apply BitVec.eq_of_toNat_eq
+  simp only [movehdupPs, heven, toLanes32, hodd, hoddBit, hevenBit, Nat.mul_one, Nat.mul_zero,
+    srliEpi64, BitVec.extractLsb'_toNat, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  omega
+
+private theorem mulWords_congr {a b a' b' : Lanes32}
+    (ha : ∀ i, a (even i) = a' (even i)) (hb : ∀ i, b (even i) = b' (even i)) :
+    mulEpu32 a b = mulEpu32 a' b' := by
+  funext i
+  simp only [mulEpu32, ha i, hb i]
+
+private theorem mul32_words (a b : Lanes64) :
+    mulEpu32 (toLanes32 a) (toLanes32 b) = mul32 a b := rfl
+
+private theorem half_wideFast (k : Bool) (a b : Lanes64) :
+    (half k (wideProductFast a b).1, half k (wideProductFast a b).2) =
+      AVX2.wideProductFast (half k a) (half k b) := by
+  simp only [wideProductFast, wideProductWords]
+  rw [mulWords_congr (fun _ => rfl) (upperWord b),
+    mulWords_congr (upperWord a) (fun _ => rfl), mulWords_congr (upperWord a) (upperWord b)]
+  change (half k (wideProductWords (toLanes32 a) (toLanes32 b)
+      (toLanes32 (srliEpi64 32 a)) (toLanes32 (srliEpi64 32 b))).1,
+    half k (wideProductWords (toLanes32 a) (toLanes32 b)
+      (toLanes32 (srliEpi64 32 a)) (toLanes32 (srliEpi64 32 b))).2) = _
+  simp only [wideProductWords, mul32_words, half_addWord, half_left, half_right, half_andLow, half_mul32]
+  rfl
+
+theorem mulOnce_equivalent (a b : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (mulOnce a b i).toNat (Goldilocks.mul (a i).toNat (b i).toNat) := by
+  obtain ⟨k, j, rfl⟩ := everyLane i
+  change AVX2.Equivalent (half k (mulOnce a b) j).toNat _
+  have lo := congrArg Prod.fst (half_wideFast k a b)
+  have hi := congrArg Prod.snd (half_wideFast k a b)
+  simp only [mulOnce, half_reduceOnce] at *
+  rw [lo, hi]
+  exact AVX2.mulOnce_equivalent (half k a) (half k b) j
+
+private theorem half_squareWide (k : Bool) (a : Lanes64) :
+    (half k (squareWide a).1, half k (squareWide a).2) = AVX2.squareWide (half k a) := by
+  simp only [squareWide, squareWords]
+  rw [mulWords_congr (fun _ => rfl) (upperWord a), mulWords_congr (upperWord a) (upperWord a)]
+  change (half k (squareWords (toLanes32 a) (toLanes32 (srliEpi64 32 a))).1,
+    half k (squareWords (toLanes32 a) (toLanes32 (srliEpi64 32 a))).2) = _
+  simp only [squareWords, mul32_words, half_addWord, half_left, half_right, half_mul32]
+  rfl
+
+theorem squareOnce_equivalent (a : Lanes64) (i : Fin 8) :
+    AVX2.Equivalent (squareOnce a i).toNat (Goldilocks.square (a i).toNat) := by
+  obtain ⟨k, j, rfl⟩ := everyLane i
+  change AVX2.Equivalent (half k (squareOnce a) j).toNat _
+  have lo := congrArg Prod.fst (half_squareWide k a)
+  have hi := congrArg Prod.snd (half_squareWide k a)
+  simp only [squareOnce, half_reduceOnce] at *
+  rw [lo, hi]
+  exact AVX2.squareOnce_equivalent (half k a) j
 
 theorem add_equivalent (a b : Lanes64) (i : Fin 8) :
     AVX2.Equivalent (add a b i).toNat (Goldilocks.add (a i).toNat (b i).toNat) := by

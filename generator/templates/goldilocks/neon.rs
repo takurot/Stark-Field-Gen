@@ -68,6 +68,12 @@ fn mul_impl(a: uint64x2_t, b: uint64x2_t) -> uint64x2_t {
 
 #[inline]
 #[target_feature(enable = "neon")]
+fn square_impl(a: uint64x2_t) -> uint64x2_t {
+    mul_impl(a, a)
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
 fn halve_impl(a: uint64x2_t) -> uint64x2_t {
     let odd = vtstq_u64(a, vdupq_n_u64(1));
     let fix = vandq_u64(odd, vdupq_n_u64(MODULUS / 2 + 1));

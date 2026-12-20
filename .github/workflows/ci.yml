@@ -148,47 +148,21 @@ jobs:
           pattern: conformance-*
           path: target/conformance
           merge-multiple: true
-      - name: Install pinned Intel SDE for generated AVX-512 tests
-        run: bash scripts/setup-intel-sde.sh
-      - name: Generated 31-bit AVX-512 packing
-        run: |
-          set -o pipefail
-          for field in babybear koalabear mersenne31; do
-            sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "fallback"]/' \
-              -e 's/^plonky3_compat = false/plonky3_compat = true/' \
-              -e 's/^serde = false/serde = true/' \
-              "examples/$field-fallback.toml" > "target/$field-avx512.toml"
-            cargo run --locked -- generate --config "target/$field-avx512.toml" \
-              --conformance-dir target/conformance --out "target/$field-avx512"
-            jq -e '
-              .verification_status == "verified" and
-              ([.packing_conformance[] | select(.backend == "avx512") | .cpu_features] == [["avx512f"]]) and
-              ([.ir_manifest.entries[] | select(.backend == "avx512" and .modulus != "0xffffffff00000001")] | length == 21)
-            ' "target/$field-avx512/PROVENANCE.json"
-            if [[ -n "${SFG_SDE:-}" ]]; then
-              export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SFG_SDE -skx --"
-            fi
-            SFG_EXPECT_PACKING_WIDTH=16 SFG_EXPECT_BACKEND=avx512 RUSTFLAGS="-C target-feature=+avx512f" \
-              CARGO_TARGET_DIR="$PWD/target/avx512-build-$field" \
-              cargo test --locked --all-features --target x86_64-unknown-linux-gnu \
-              --manifest-path "target/$field-avx512/Cargo.toml" --lib | tee "target/$field-avx512.log"
-            grep -E 'test packing::avx512::tests::.*arithmetic.* \.\.\. ok' "target/$field-avx512.log"
-            grep -E 'test packing::avx512::tests::.*interleave.* \.\.\. ok' "target/$field-avx512.log"
-          done
       - name: Select packing using current native conformance
         run: |
           set -o pipefail
-          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
             -e 's/^bytemuck = false/bytemuck = true/' -e 's/^rand = false/rand = true/' \
             -e 's/^generate_benches = false/generate_benches = true/' \
             examples/babybear-fallback.toml > target/babybear-native.toml
           cargo run --locked -- generate --config target/babybear-native.toml \
             --conformance-dir target/conformance --out target/native-babybear
-          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"] and
+          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512", "neon"] and
             .compatibility == ["trait", "type_substitution", "wire"] and
             .packing_conformance[0].cpu_features == ["avx", "avx2"] and
-            .packing_conformance[1].cpu_features == ["neon"]' target/native-babybear/PROVENANCE.json
+            .packing_conformance[1].cpu_features == ["avx512f"] and
+            .packing_conformance[2].cpu_features == ["neon"]' target/native-babybear/PROVENANCE.json
           export SFG_EXPECT_PACKING_WIDTH=1 SFG_EXPECT_BACKEND=fallback RUSTFLAGS='-C target-feature=+avx,-avx2'
           cargo test --locked --features plonky3 --manifest-path target/native-babybear/Cargo.toml --lib \
             -- packing::tests::selected_width_and_montgomery_range --exact
@@ -208,13 +182,13 @@ jobs:
           RUSTFLAGS: -C target-feature=+avx2
         run: |
           set -o pipefail
-          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
             -e 's/^generate_benches = false/generate_benches = true/' \
             examples/koalabear-fallback.toml > target/koalabear-native.toml
           cargo run --locked -- generate --config target/koalabear-native.toml \
             --conformance-dir target/conformance --out target/native-koalabear
-          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-koalabear/PROVENANCE.json
+          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512", "neon"]' target/native-koalabear/PROVENANCE.json
           CARGO_TARGET_DIR="$PWD/target/koalabear-native-build" \
             cargo test --locked --features plonky3 --manifest-path target/native-koalabear/Cargo.toml --lib \
             | tee target/koala-avx2.log
@@ -228,13 +202,13 @@ jobs:
           RUSTFLAGS: -C target-feature=+avx2
         run: |
           set -o pipefail
-          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "neon", "fallback"]/' \
+          sed -e 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "neon", "fallback"]/' \
             -e 's/^plonky3_compat = false/plonky3_compat = true/' -e 's/^serde = false/serde = true/' \
             -e 's/^generate_benches = false/generate_benches = true/' \
             examples/mersenne31-fallback.toml > target/mersenne31-native.toml
           cargo run --locked -- generate --config target/mersenne31-native.toml \
             --conformance-dir target/conformance --out target/native-mersenne31
-          jq -e '[.packing_conformance[].backend] == ["avx2", "neon"]' target/native-mersenne31/PROVENANCE.json
+          jq -e '[.packing_conformance[].backend] == ["avx2", "avx512", "neon"]' target/native-mersenne31/PROVENANCE.json
           CARGO_TARGET_DIR="$PWD/target/mersenne31-native-build" \
             cargo test --locked --manifest-path target/native-mersenne31/Cargo.toml --lib \
             | tee target/mersenne31-avx2.log
@@ -252,8 +226,8 @@ jobs:
             -e 's/^plonky3_compat = false/plonky3_compat = true/' \
             -e 's/^serde = false/serde = true/' \
             -e 's/^generate_benches = false/generate_benches = true/' \
-            examples/goldilocks-fallback.toml > target/goldilocks-avx2.toml
-          cargo run --locked -- generate --config target/goldilocks-avx2.toml \
+            examples/goldilocks-fallback.toml > target/goldilocks-native.toml
+          cargo run --locked -- generate --config target/goldilocks-native.toml \
             --conformance-dir target/conformance --out target/native-goldilocks
           jq -e '[.packing_conformance[].backend] == ["avx2", "avx512"]' target/native-goldilocks/PROVENANCE.json
           CARGO_TARGET_DIR="$PWD/target/goldilocks-native-build" \
@@ -263,30 +237,12 @@ jobs:
           grep -F 'test packing::avx2::packed_tests::interleave_matches_the_block_transpose ... ok' target/goldilocks-avx2.log
           grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/goldilocks-avx2.log
           grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/goldilocks-avx2.log
-      - name: Generated Goldilocks AVX-512
-        run: |
-          set -o pipefail
-          jq -e '
-            .verification_status == "verified" and
-            ([.packing_conformance[] | select(.backend == "avx512") | .cpu_features] == [["avx512f"]]) and
-            ([.ir_manifest.entries[] | select(.backend == "avx512" and .modulus == "0xffffffff00000001")] | length == 7)
-          ' target/native-goldilocks/PROVENANCE.json
-          if [[ -n "${SFG_SDE:-}" ]]; then
-            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SFG_SDE -skx --"
-          fi
-          SFG_EXPECT_PACKING_WIDTH=8 SFG_EXPECT_BACKEND=avx512 \
-            RUSTFLAGS="-C target-feature=+avx512f" CARGO_TARGET_DIR="$PWD/target/goldilocks-avx512-build" \
-            cargo test --locked --all-features --target x86_64-unknown-linux-gnu \
-            --manifest-path target/native-goldilocks/Cargo.toml --lib | tee target/goldilocks-avx512.log
-          grep -F 'test packing::avx512::packed_tests::arithmetic_matches_scalar ... ok' target/goldilocks-avx512.log
-          grep -F 'test packing::avx512::packed_tests::interleave_matches_the_block_transpose ... ok' target/goldilocks-avx512.log
-          grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/goldilocks-avx512.log
-          grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/goldilocks-avx512.log
+
       - name: Audit reproducibility and isolation
         run: scripts/check-audit.sh target/debug/stark-field-gen target/babybear-native.toml target/conformance
-      - name: Audit KoalaBear and Mersenne31 reproduction
+      - name: Audit KoalaBear, Mersenne31 and Goldilocks reproduction
         run: |
-          for field in koalabear mersenne31; do
+          for field in koalabear mersenne31 goldilocks; do
             target/debug/stark-field-gen audit --crate "target/native-$field" \
               --config "target/$field-native.toml" --generator-rev "$(git rev-parse HEAD)" \
               --conformance-dir target/conformance
@@ -341,6 +297,7 @@ jobs:
           name: generated-native-babybear
           path: |
             target/native-babybear/build.rs
+            target/native-babybear/PROVENANCE.json
             target/native-babybear/Cargo.*
             target/native-babybear/src/
             target/native-babybear/benches/
@@ -351,6 +308,7 @@ jobs:
           name: generated-native-koalabear
           path: |
             target/native-koalabear/build.rs
+            target/native-koalabear/PROVENANCE.json
             target/native-koalabear/Cargo.*
             target/native-koalabear/src/
             target/native-koalabear/benches/
@@ -361,6 +319,7 @@ jobs:
           name: generated-native-mersenne31
           path: |
             target/native-mersenne31/build.rs
+            target/native-mersenne31/PROVENANCE.json
             target/native-mersenne31/Cargo.*
             target/native-mersenne31/src/
             target/native-mersenne31/benches/
@@ -371,10 +330,68 @@ jobs:
           name: generated-native-goldilocks
           path: |
             target/native-goldilocks/build.rs
+            target/native-goldilocks/PROVENANCE.json
             target/native-goldilocks/Cargo.*
             target/native-goldilocks/src/
             target/native-goldilocks/benches/
           if-no-files-found: error
+
+  generated-avx512:
+    needs: lean
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - field: babybear
+            modulus: "0x78000001"
+            lanes: 16
+          - field: koalabear
+            modulus: "0x7f000001"
+            lanes: 16
+          - field: mersenne31
+            modulus: "0x7fffffff"
+            lanes: 16
+          - field: goldilocks
+            modulus: "0xffffffff00000001"
+            lanes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-${{ matrix.field }}
+          path: target/generated
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Install pinned Intel SDE if needed
+        run: bash scripts/setup-intel-sde.sh
+      - name: Test the certified AVX-512 crate
+        env:
+          FIELD: ${{ matrix.field }}
+          MODULUS: ${{ matrix.modulus }}
+          SFG_EXPECT_PACKING_WIDTH: ${{ matrix.lanes }}
+          SFG_EXPECT_BACKEND: avx512
+          RUSTFLAGS: -C target-feature=+avx512f
+        run: |
+          set -o pipefail
+          jq -e --arg modulus "$MODULUS" '
+            .verification_status == "verified" and
+            ([.packing_conformance[] | select(.backend == "avx512") | .cpu_features] == [["avx512f"]]) and
+            ([.ir_manifest.entries[] | select(.backend == "avx512" and .modulus == $modulus)] | length == 7)
+          ' target/generated/PROVENANCE.json
+          if [[ -n "${SFG_SDE:-}" ]]; then
+            # Avoid concurrent test-thread mappings in Pin.
+            export RUST_TEST_THREADS=1
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SFG_SDE -skx --"
+          fi
+          cargo test --locked --all-features --target x86_64-unknown-linux-gnu \
+            --manifest-path target/generated/Cargo.toml --lib | tee target/avx512.log
+          grep -E 'test packing::avx512::(tests|packed_tests)::.*arithmetic.* \.\.\. ok' target/avx512.log
+          grep -E 'test packing::avx512::(tests|packed_tests)::.*interleave.* \.\.\. ok' target/avx512.log
+          if [[ "$FIELD" == goldilocks ]]; then
+            grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/avx512.log
+            grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/avx512.log
+          fi
 
   generated-neon:
     needs: lean
@@ -492,8 +509,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        field: [babybear, koalabear, mersenne31]
+        field: [babybear, koalabear, mersenne31, goldilocks]
         backend: [avx2, neon, fallback]
+        exclude:
+          - field: goldilocks
+            backend: neon
         include:
           - backend: avx2
             runner: ubuntu-latest
@@ -529,10 +549,85 @@ jobs:
         with:
           name: ${{ matrix.field }}-benchmark-${{ matrix.backend }}-${{ github.run_attempt }}
           path: |
+            target/benchmark/benchmark-evidence.json
             target/benchmark/environment.txt
             target/benchmark/criterion.log
             target/benchmark/result.md
             target/benchmark/target/criterion/**/new/*.json
+
+  benchmark-avx512-native:
+    needs: lean
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check native x86-64-v4 availability
+        id: hardware
+        env:
+          PLATFORM: ubuntu-latest
+        run: |
+          mkdir -p target/native-avx512
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          topology = dict(
+              tuple(part.strip() for part in line.split(':', 1))
+              for line in Path('/proc/cpuinfo').read_text().split('\n\n', 1)[0].splitlines()
+              if ':' in line
+          )
+          cpu = subprocess.check_output(['lscpu', '--json'], text=True)
+          model = next(row['data'] for row in json.loads(cpu)['lscpu'] if row['field'] == 'Model name:')
+          flags = set(topology['flags'].split())
+          required = {'avx512f', 'avx512dq', 'avx512bw', 'avx512cd', 'avx512vl'}
+          native = os.uname().machine == 'x86_64' and required.issubset(flags)
+          Path('target/native-avx512/availability.json').write_text(json.dumps({
+              'attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
+              'cpu': model,
+              'cpu_flags': sorted(flags),
+              'native': native,
+              'platform': os.environ['PLATFORM'],
+              'revision': os.environ['GITHUB_SHA'],
+              'run_id': int(os.environ['GITHUB_RUN_ID']),
+          }, indent=2) + '\n')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
+              out.write(f'avx512_available={str(native).lower()}\n')
+          PY
+      - uses: actions/download-artifact@v8
+        if: steps.hardware.outputs.avx512_available == 'true'
+        with:
+          pattern: generated-native-*
+          path: target/bench-crates
+      - if: steps.hardware.outputs.avx512_available == 'true'
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Measure each field on native AVX-512
+        if: steps.hardware.outputs.avx512_available == 'true'
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v4
+          SFG_BENCH_BACKEND: avx512
+          SFG_BENCH_BUILD_DIR: ${{ github.workspace }}/target/native-avx512-build
+        run: |
+          status=0
+          for field in babybear koalabear mersenne31 goldilocks; do
+            SFG_BENCH_FIELD="$field" scripts/bench-babybear.sh \
+              "target/bench-crates/generated-native-$field" "target/native-avx512/$field" || status=1
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-avx512-ubuntu-latest-${{ github.run_attempt }}
+          path: |
+            target/native-avx512/availability.json
+            target/native-avx512/*/benchmark-evidence.json
+            target/native-avx512/*/result.md
+          if-no-files-found: error
+      - name: Require native x86-64-v4
+        if: steps.hardware.outputs.avx512_available == 'false'
+        run: |
+          echo 'This runner lacks native x86-64-v4, so AVX-512 throughput was not measured.' >&2
+          exit 1
 
   simd-conformance:
     strategy:
@@ -573,7 +668,7 @@ jobs:
 
   phase-two-acceptance:
     if: always()
-    needs: [rust, lean, simd-conformance, generated-neon, exhaustive-unary, benchmark]
+    needs: [rust, lean, simd-conformance, generated-avx512, generated-neon, exhaustive-unary, benchmark]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -594,3 +689,20 @@ jobs:
           path: evidence/benchmarks
       - name: Record Phase 2 evidence
         run: python3 scripts/report-phase-two.py evidence >> "$GITHUB_STEP_SUMMARY"
+  phase-three-acceptance:
+    needs: [phase-two-acceptance, benchmark-avx512-native]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-benchmark-*'
+          path: evidence/benchmarks
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: 'native-avx512-*'
+          path: evidence/benchmarks
+      - name: Require complete Phase 3 benchmarks
+        run: |
+          python3 scripts/report-phase-three.py evidence/benchmarks docs/acceptance/goldilocks-neon.json \
+            >> "$GITHUB_STEP_SUMMARY"

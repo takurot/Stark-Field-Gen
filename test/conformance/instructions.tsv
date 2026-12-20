@@ -10,10 +10,12 @@ avx2	permute2x128_21	avx2
 avx2	sign_epi32	avx2
 avx2	slli_epi64_31	avx2
 avx2	slli_epi64_32	avx2
+avx2	slli_epi64_33	avx2
 avx2	srli_epi32_1	avx2
 avx2	srli_epi64_1	avx2
 avx2	srli_epi64_31	avx2
 avx2	srli_epi64_32	avx2
+avx2	srli_epi64_33	avx2
 avx2	srli_epi64_32_lanes	avx2
 avx2	sub_epi32	avx2
 avx2	unpackhi_epi64	avx2
@@ -70,11 +72,15 @@ avx512	mullo_epi64	avx512dq
 avx512	srli_epi64_1	avx512f
 avx512	srli_epi64_31	avx512f
 avx512	srli_epi64_32	avx512f
+avx512	srli_epi64_33	avx512f
 avx512	slli_epi64_31	avx512f
 avx512	slli_epi64_32	avx512f
+avx512	slli_epi64_33	avx512f
 avx512	mul_epu32	avx512f
 avx512	mul_epi32	avx512f
 avx512	movehdup_ps	avx512f
+avx512	mask_movehdup_ps	avx512f
+avx512	mask_moveldup_ps	avx512f
 avx512	mask_blend_epi32	avx512f
 avx512	mask_add_epi32	avx512f
 avx512	mask_sub_epi32	avx512f
@@ -82,6 +88,7 @@ avx512	mask_add_epi64	avx512f
 avx512	mask_sub_epi64	avx512f
 avx512	cmplt_epu32_mask	avx512f
 avx512	cmplt_epu64_mask	avx512f
+avx512	cmpge_epu64_mask	avx512f
 avx512	test_epi32_mask	avx512f
 avx512	test_epi64_mask	avx512f
 avx512	permutex2var_epi32	avx512f

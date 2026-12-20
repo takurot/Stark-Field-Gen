@@ -22,8 +22,8 @@ else
 fi)
 test -n "$cpu"
 printf '%s\n' "$cpu" "$(rustc --version)" "$RUSTFLAGS" > "$out/environment.txt"
-export CARGO_TARGET_DIR="$out/target"
-export CRITERION_HOME="$CARGO_TARGET_DIR/criterion"
+export CARGO_TARGET_DIR="${SFG_BENCH_BUILD_DIR:-$out/target}"
+export CRITERION_HOME="$out/target/criterion"
 cargo bench --locked --jobs 1 --features plonky3 --manifest-path "$1/Cargo.toml" \
     --bench "$field" | tee "$out/criterion.log"
 python3 "$script_dir/report-babybear-bench.py" "$out" "$field" | tee "$out/result.md"

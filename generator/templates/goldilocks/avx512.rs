@@ -5,32 +5,36 @@ use crate::MODULUS;
 
 #[inline]
 #[target_feature(enable = "avx512f")]
+fn canonicalize(a: __m512i, modulus: __m512i) -> __m512i {
+    _mm512_mask_sub_epi64(a, _mm512_cmpge_epu64_mask(a, modulus), a, modulus)
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
 fn add_impl(a: __m512i, b: __m512i) -> __m512i {
-    let epsilon = _mm512_set1_epi64(i64::from(u32::MAX));
-    let zero = _mm512_setzero_si512();
+    let modulus = _mm512_set1_epi64(MODULUS as i64);
+    let canonical = canonicalize(b, modulus);
+    let sum = _mm512_add_epi64(a, canonical);
+    _mm512_mask_sub_epi64(sum, _mm512_cmplt_epu64_mask(sum, a), sum, modulus)
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn add_once(a: __m512i, b: __m512i, epsilon: __m512i) -> __m512i {
     let sum = _mm512_add_epi64(a, b);
-    let fix = _mm512_mask_add_epi64(zero, _mm512_cmplt_epu64_mask(sum, a), zero, epsilon);
-    let corrected = _mm512_add_epi64(sum, fix);
-    _mm512_mask_add_epi64(
-        corrected,
-        _mm512_cmplt_epu64_mask(corrected, sum),
-        corrected,
-        epsilon,
-    )
+    _mm512_mask_add_epi64(sum, _mm512_cmplt_epu64_mask(sum, a), sum, epsilon)
 }
 
 #[inline]
 #[target_feature(enable = "avx512f")]
 fn sub_impl(a: __m512i, b: __m512i) -> __m512i {
     let epsilon = _mm512_set1_epi64(i64::from(u32::MAX));
-    let zero = _mm512_setzero_si512();
-    let diff = _mm512_sub_epi64(a, b);
-    let fix = _mm512_mask_add_epi64(zero, _mm512_cmplt_epu64_mask(a, b), zero, epsilon);
-    let corrected = _mm512_sub_epi64(diff, fix);
+    let canonical = canonicalize(b, _mm512_set1_epi64(MODULUS as i64));
+    let difference = _mm512_sub_epi64(a, canonical);
     _mm512_mask_sub_epi64(
-        corrected,
-        _mm512_cmplt_epu64_mask(diff, fix),
-        corrected,
+        difference,
+        _mm512_cmplt_epu64_mask(a, canonical),
+        difference,
         epsilon,
     )
 }
@@ -45,29 +49,21 @@ fn neg_impl(a: __m512i) -> __m512i {
 #[target_feature(enable = "avx512f")]
 fn wide_product(a: __m512i, b: __m512i) -> (__m512i, __m512i) {
     let low_mask = _mm512_set1_epi64(i64::from(u32::MAX));
-    let ah = _mm512_srli_epi64::<32>(a);
-    let bh = _mm512_srli_epi64::<32>(b);
+    let ah = _mm512_castps_si512(_mm512_movehdup_ps(_mm512_castsi512_ps(a)));
+    let bh = _mm512_castps_si512(_mm512_movehdup_ps(_mm512_castsi512_ps(b)));
     let ll = _mm512_mul_epu32(a, b);
     let lh = _mm512_mul_epu32(a, bh);
     let hl = _mm512_mul_epu32(ah, b);
     let hh = _mm512_mul_epu32(ah, bh);
-    let middle = _mm512_add_epi64(
-        _mm512_srli_epi64::<32>(ll),
-        _mm512_add_epi64(
-            _mm512_and_epi64(lh, low_mask),
-            _mm512_and_epi64(hl, low_mask),
-        ),
-    );
+    let lower_cross = _mm512_add_epi64(hl, _mm512_srli_epi64::<32>(ll));
+    let upper_cross = _mm512_add_epi64(lh, _mm512_and_epi64(lower_cross, low_mask));
     let low = _mm512_add_epi64(
         _mm512_and_epi64(ll, low_mask),
-        _mm512_slli_epi64::<32>(middle),
+        _mm512_slli_epi64::<32>(upper_cross),
     );
     let high = _mm512_add_epi64(
-        hh,
-        _mm512_add_epi64(
-            _mm512_srli_epi64::<32>(lh),
-            _mm512_add_epi64(_mm512_srli_epi64::<32>(hl), _mm512_srli_epi64::<32>(middle)),
-        ),
+        _mm512_add_epi64(hh, _mm512_srli_epi64::<32>(lower_cross)),
+        _mm512_srli_epi64::<32>(upper_cross),
     );
     (low, high)
 }
@@ -76,10 +72,32 @@ fn wide_product(a: __m512i, b: __m512i) -> (__m512i, __m512i) {
 #[target_feature(enable = "avx512f")]
 fn mul_impl(a: __m512i, b: __m512i) -> __m512i {
     let (lo, hi) = wide_product(a, b);
+    reduce_product(lo, hi)
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn square_impl(a: __m512i) -> __m512i {
+    let upper = _mm512_castps_si512(_mm512_movehdup_ps(_mm512_castsi512_ps(a)));
+    let ll = _mm512_mul_epu32(a, a);
+    let cross = _mm512_mul_epu32(a, upper);
+    let hh = _mm512_mul_epu32(upper, upper);
+    let middle = _mm512_add_epi64(cross, _mm512_srli_epi64::<33>(ll));
+    let lo = _mm512_add_epi64(ll, _mm512_slli_epi64::<33>(cross));
+    let hi = _mm512_add_epi64(hh, _mm512_srli_epi64::<31>(middle));
+    reduce_product(lo, hi)
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn reduce_product(lo: __m512i, hi: __m512i) -> __m512i {
+    let epsilon = _mm512_set1_epi64(i64::from(u32::MAX));
     let high_limb = _mm512_srli_epi64::<32>(hi);
-    let low_limb = _mm512_and_epi64(hi, _mm512_set1_epi64(i64::from(u32::MAX)));
-    let folded = _mm512_sub_epi64(_mm512_slli_epi64::<32>(low_limb), low_limb);
-    add_impl(sub_impl(lo, high_limb), folded)
+    let difference = _mm512_sub_epi64(lo, high_limb);
+    let borrow = _mm512_cmplt_epu64_mask(lo, high_limb);
+    let reduced = _mm512_mask_sub_epi64(difference, borrow, difference, epsilon);
+    let folded = _mm512_mul_epu32(hi, epsilon);
+    add_once(reduced, folded, epsilon)
 }
 
 #[inline]
