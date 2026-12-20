@@ -20,7 +20,7 @@ theorem powerDivPrime {p g q : ℕ} (w : Witness p g) (hwidth : p < 2 ^ 32)
     (hq : q.Prime) (hdvd : q ∣ p - 1) : (g : ZMod p) ^ ((p - 1) / q) ≠ 1 := by
   have hc := List.forall_iff_forall_mem.mp w.checks
   have hmem : q ∈ w.factors := mem_list_primes_of_dvd_prod (Nat.prime_iff.mp hq)
-    (fun r hr => Nat.prime_iff.mp (hc r hr).1) (w.product ▸ hdvd)
+    (fun r hr => Nat.prime_iff.mp (hc r hr).1) (by rwa [w.product])
   exact natCast_pow_ne_one 32
     (lt_of_le_of_lt ((Nat.div_le_self ..).trans (Nat.sub_le ..)) hwidth) (hc q hmem).2
 

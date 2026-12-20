@@ -68,17 +68,16 @@ fn write_witness(p: u64, seen: &mut BTreeSet<u64>, source: &mut String) {
          \x20 factors := {expanded:?}\n\
          \x20 product := by decide\n\
          \x20 fullPower := by decide\n\
-         \x20 checks :=\n\x20   "
+         \x20 checks :="
     )
     .unwrap();
-    for q in expanded {
-        write!(source, "    ⟨⟨prime_{q}, by decide⟩,\n    ").unwrap();
+    let (last, prefix) = expanded.split_last().expect("p − 1 has a prime factor");
+    for q in prefix {
+        writeln!(source, "    ⟨⟨prime_{q}, by decide⟩,").unwrap();
     }
-    source.push_str("True.intro");
-    for &(_, count) in &factors {
-        for _ in 0..count {
-            source.push('⟩');
-        }
+    write!(source, "    ⟨prime_{last}, by decide⟩").unwrap();
+    for _ in prefix {
+        source.push('⟩');
     }
     writeln!(
         source,
