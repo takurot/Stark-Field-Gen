@@ -50,7 +50,18 @@ fn mul_impl(a: __m512i, b: __m512i) -> __m512i {
     let multiple = interleave_high_words(modulus_multiple(even), modulus_multiple(odd));
     let underflow = _mm512_cmplt_epu32_mask(product, multiple);
     let difference = _mm512_sub_epi32(product, multiple);
-    _mm512_mask_add_epi32(difference, underflow, difference, splat(MODULUS))
+    let mut reduced = _mm512_mask_add_epi32(difference, underflow, difference, splat(MODULUS));
+    // Keep the reduction independent of a caller's accumulator. Reassociating
+    // its subtraction and correction into that accumulator lengthens each step.
+    // SAFETY: The empty assembly preserves the initialized vector and all flags.
+    unsafe {
+        core::arch::asm!(
+            "/* {reduced} */",
+            reduced = inout(zmm_reg) reduced,
+            options(pure, nomem, nostack, preserves_flags),
+        );
+    }
+    reduced
 }
 
 include!("packed_ops.rs");
