@@ -32,6 +32,7 @@ theorem generator_order :
 theorem twoAdicGenerator_order (k : Nat) (hk : k ≤ twoAdicity) :
     orderOf (Monty.interp p (CustomPrime.twoAdicGenerator p generator_@P@ k)) = 2 ^ k := by
   apply CustomPrime.twoAdicGenerator_order witness_@P@ (by decide) (by decide) params.odd
+  change 2 ^ k ∣ p - 1
   rw [show p - 1 = 2 ^ twoAdicity * @ODD_PART@ by decide]
   exact dvd_mul_of_dvd_left (Nat.pow_dvd_pow 2 hk) _
 
