@@ -40,10 +40,13 @@ def verify(record, field, backend, revision, run_id):
 
 
 def latest(paths, revision, run_id):
-    records = [load(path) for path in sorted(paths)]
-    records = [r for r in records if r.get("run_id") == run_id and r.get("revision") == revision]
+    candidates = [(path, load(path)) for path in sorted(paths)]
+    records = [
+        (path, record) for path, record in candidates
+        if record.get("run_id") == run_id and record.get("revision") == revision
+    ]
     assert records, "Missing evidence for this revision and workflow run"
-    return max(records, key=lambda record: record["attempt"])
+    return max(records, key=lambda candidate: candidate[1]["attempt"])
 
 
 def main():
@@ -71,22 +74,23 @@ def main():
         if field != "goldilocks" or decision["ship"]:
             backends.append("neon")
         for backend in backends:
-            record = latest(
+            _, record = latest(
                 evidence.glob(f"{field}-benchmark-{backend}-*/**/benchmark-evidence.json"),
                 revision,
                 run_id,
             )
             print(f"- {field} {backend} — {verify(record, field, backend, revision, run_id)}")
 
-    availability = latest(evidence.glob("native-avx512-*/availability.json"), revision, run_id)
+    # Actions extracts a single matching artifact directly into the download directory.
+    availability_path, availability = latest(
+        [*evidence.glob("availability.json"), *evidence.glob("native-avx512-*/availability.json")],
+        revision,
+        run_id,
+    )
     assert availability["native"] is True and NATIVE_FLAGS.issubset(availability["cpu_flags"]), availability
     platform = availability["platform"]
     for field in FIELDS:
-        record = latest(
-            evidence.glob(f"native-avx512-{platform}-*/{field}/benchmark-evidence.json"),
-            revision,
-            run_id,
-        )
+        record = load(availability_path.parent / field / "benchmark-evidence.json")
         assert record["attempt"] == availability["attempt"] and record["cpu"] == availability["cpu"], record
         assert record["rustflags"] == "-C target-cpu=x86-64-v4", record
         print(f"- {field} AVX-512 on {platform} — {verify(record, field, 'avx512', revision, run_id)}")
