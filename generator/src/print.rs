@@ -984,9 +984,13 @@ pub fn print_mersenne_packing(
     if let Some(build) = build {
         files.push((
             "src/plonky3_packed.rs",
-            include_str!("../templates/babybear/plonky3_packed.rs")
-                .replace("BabyBear", "Mersenne31")
-                .replace(", PackedValue,", ","),
+            template_section(
+                include_str!("../templates/babybear/plonky3_packed.rs"),
+                "extension",
+                true,
+            )
+            .replace("BabyBear", "Mersenne31")
+            .replace(", PackedValue,", ","),
         ));
         files.push((
             "src/plonky3_packed_extensions.rs",
@@ -1066,9 +1070,13 @@ pub fn print_goldilocks_packing(
             ("src/packed_ops.rs", backend::goldilocks_packed_ops()),
             (
                 "src/plonky3_packed.rs",
-                include_str!("../templates/babybear/plonky3_packed.rs")
-                    .replace("BabyBear", "Goldilocks")
-                    .replace(", PackedValue,", ","),
+                template_section(
+                    include_str!("../templates/babybear/plonky3_packed.rs"),
+                    "extension",
+                    true,
+                )
+                .replace("BabyBear", "Goldilocks")
+                .replace(", PackedValue,", ","),
             ),
             (
                 "src/plonky3_packed_extensions.rs",

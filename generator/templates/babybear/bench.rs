@@ -114,9 +114,11 @@ fn compare<F: Field>(criterion: &mut Criterion, name: &str) {
 
 fn main() {
     let generated_width = <Generated as Field>::Packing::WIDTH;
-    let expected = std::env::var("SFG_BENCH_BACKEND").unwrap_or_else(|_| BACKEND_ID.to_owned());
 // __sfg_upstream_begin
     let upstream_width = <Upstream as Field>::Packing::WIDTH;
+// __sfg_upstream_end
+    let expected = std::env::var("SFG_BENCH_BACKEND").unwrap_or_else(|_| BACKEND_ID.to_owned());
+// __sfg_upstream_begin
     let packed_bytes = upstream_width * std::mem::size_of::<Upstream>();
     let upstream_backend = if upstream_width == 1 {
         "fallback"

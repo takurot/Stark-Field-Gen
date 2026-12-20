@@ -518,23 +518,48 @@ fn print_benchmark(config: &Config) -> String {
     let ntt = config.field.modulus != MERSENNE31_MODULUS;
     let goldilocks = config.field.modulus == GOLDILOCKS_MODULUS;
     let custom = config.field.is_custom();
+    let sized_ntt = custom || config.field.modulus == KOALABEAR_MODULUS;
     let mut benchmark = template.to_owned();
-    let ntt_imports = "use criterion::BatchSize;\nuse p3_dft::{Radix2Dit, TwoAdicSubgroupDft};\nuse p3_field::TwoAdicField;";
-    let preset_ntt_imports = format!("{ntt_imports}\nuse p3_field::PrimeField32;");
+    let ntt_field_traits = if custom {
+        "use p3_field::TwoAdicField;"
+    } else {
+        "use p3_field::{PrimeField32, TwoAdicField};"
+    };
+    let ntt_imports = format!(
+        "use criterion::BatchSize;\nuse p3_dft::{{Radix2Dit, TwoAdicSubgroupDft}};\n{ntt_field_traits}"
+    );
+    let ntt_implementation = include_str!("../templates/babybear/bench_ntt.rs")
+        .replace(
+            "// __sfg_ntt_size_helper\n",
+            if sized_ntt {
+                concat!(
+                    include_str!("../templates/custom_prime/bench_ntt_size.rs"),
+                    "\n"
+                )
+            } else {
+                ""
+            },
+        )
+        .replace(
+            "    // __sfg_ntt_limit\n",
+            if sized_ntt {
+                "    let left = &left[..ntt_elements::<F>()];\n"
+            } else {
+                ""
+            },
+        )
+        .replace(
+            "__sfg_ntt_length",
+            if sized_ntt {
+                "left.len()"
+            } else {
+                "KERNEL_ELEMENTS"
+            },
+        );
     for (tag, code) in [
         ("// __sfg_ntt_extern", "extern crate p3_dft;"),
-        (
-            "// __sfg_ntt_imports",
-            if custom {
-                ntt_imports
-            } else {
-                &preset_ntt_imports
-            },
-        ),
-        (
-            "// __sfg_ntt_impl",
-            include_str!("../templates/babybear/bench_ntt.rs"),
-        ),
+        ("// __sfg_ntt_imports", &ntt_imports),
+        ("// __sfg_ntt_impl", &ntt_implementation),
         (
             "// __sfg_ntt_validate",
             if custom { "" } else { "validate_ntt();" },
@@ -547,22 +572,29 @@ fn print_benchmark(config: &Config) -> String {
             "// __sfg_upstream_ntt",
             "compare_ntt::<Upstream>(&mut criterion, \"upstream\");",
         ),
-        (
-            "// __sfg_ntt_metadata",
-            "println!(\"SFG_BENCH_NTT_ELEMENTS {}\", ntt_elements::<Generated>());",
-        ),
     ] {
         benchmark = benchmark.replace(tag, if ntt { code } else { "" });
     }
-    benchmark = upstream_section(&benchmark, !custom);
-    benchmark = benchmark.replace(
-        "// __sfg_custom_metadata",
-        if custom {
-            r#"println!("SFG_BENCH_METADATA generated={BACKEND_ID}/{generated_width} comparison=generated-preset arithmetic_elements={ARITHMETIC_ELEMENTS} kernel_elements={KERNEL_ELEMENTS} samples={SAMPLES} ntt_elements={}", ntt_elements::<Generated>());"#
-        } else {
-            ""
-        },
-    );
+    benchmark = upstream_section(&benchmark, !custom)
+        .replace(
+            "    // __sfg_custom_metadata\n",
+            if custom {
+                concat!(
+                    r#"    println!("SFG_BENCH_METADATA generated={BACKEND_ID}/{generated_width} comparison=generated-preset arithmetic_elements={ARITHMETIC_ELEMENTS} kernel_elements={KERNEL_ELEMENTS} samples={SAMPLES} ntt_elements={}", ntt_elements::<Generated>());"#,
+                    "\n"
+                )
+            } else {
+                ""
+            },
+        )
+        .replace(
+            "    // __sfg_ntt_metadata\n",
+            if config.field.modulus == KOALABEAR_MODULUS {
+                "    println!(\"SFG_BENCH_NTT_ELEMENTS {}\", ntt_elements::<Generated>());\n"
+            } else {
+                ""
+            },
+        );
     if custom {
         benchmark = benchmark.replace("BabyBear", "CustomPrime");
     }
