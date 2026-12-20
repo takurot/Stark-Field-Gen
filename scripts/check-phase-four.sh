@@ -25,6 +25,8 @@ jq -e '
 "$generator" generate --config "$config" --conformance-dir "$conformance" --out "$crate"
 jq -e --arg revision "$revision" --slurpfile verified "$out/verified-manifest.json" '
   .verification_status == "verified" and .generator_revision == $revision and
+  (.lean.custom_certificate_source_sha256 | test("^[0-9a-f]{64}$")) and
+  (.lean.custom_manifest_driver_sha256 | test("^[0-9a-f]{64}$")) and
   .ir_manifest == $verified[0] and .compatibility == ["trait"] and .p3_field_version == "0.8.0" and
   ([.packing_conformance[].backend] | sort) == ["avx2", "avx512", "neon"]
 ' "$crate/PROVENANCE.json"

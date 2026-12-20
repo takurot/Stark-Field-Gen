@@ -29,6 +29,28 @@ jobs:
       - name: Axiom check rejects the negative cases
         run: scripts/check-axiom-negatives.sh
       - run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: conformance-*
+          path: target/conformance
+          merge-multiple: true
+      - name: Verify, generate, and audit the custom prime
+        run: |
+          cargo build --locked
+          scripts/check-phase-four.sh target/debug/stark-field-gen target/conformance target/phase-four
+      - uses: actions/upload-artifact@v7
+        with:
+          name: generated-custom-prime
+          path: target/phase-four/crate/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: custom-prime-verification
+          path: |
+            target/phase-four/verified-manifest.json
+            target/phase-four/audit.log
+            target/phase-four/consumer.log
+          if-no-files-found: error
       - name: Proof to tested crate
         run: scripts/pipeline.sh
       - name: Configured BabyBear crate
@@ -143,11 +165,6 @@ jobs:
           grep -F 'test packing::plonky3_extension_tests::degree_two_matches_upstream ... ok' target/goldilocks-fallback.log
           grep -F 'test packing::plonky3_extension_tests::degree_five_matches_upstream ... ok' target/goldilocks-fallback.log
 
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: conformance-*
-          path: target/conformance
-          merge-multiple: true
       - name: Select packing using current native conformance
         run: |
           set -o pipefail
@@ -292,21 +309,6 @@ jobs:
           }
           EOF
           cargo check --manifest-path target/p3-consumer/Cargo.toml
-      - name: Verify, generate, and audit the custom prime
-        run: scripts/check-phase-four.sh target/debug/stark-field-gen target/conformance target/phase-four
-      - uses: actions/upload-artifact@v7
-        with:
-          name: generated-custom-prime
-          path: target/phase-four/crate/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: custom-prime-verification
-          path: |
-            target/phase-four/verified-manifest.json
-            target/phase-four/audit.log
-            target/phase-four/consumer.log
-          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: generated-native-babybear

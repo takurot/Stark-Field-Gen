@@ -116,7 +116,9 @@ pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
         if let Some(bundle) = cache.as_ref().and_then(|cache| cache.load(&before)) {
             let cached = temp.path().join("cached");
             if bundle.restore(&cached).is_ok() {
-                if let Ok((verified, _)) = read_verified(&cached, &repo, &revision, config) {
+                if let Ok((verified, _)) =
+                    read_verified(&cached, &repo, &revision, config, custom_source.as_deref())
+                {
                     if verification_key(&repo, &revision, config, custom_source.as_deref())?
                         == before
                     {
@@ -181,7 +183,8 @@ pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
         ));
     }
 
-    let (verified, manifest_bytes) = read_verified(&output, &repo, &revision, config)?;
+    let (verified, manifest_bytes) =
+        read_verified(&output, &repo, &revision, config, custom_source.as_deref())?;
     if before != verification_key(&repo, &revision, config, custom_source.as_deref())? {
         return Err(Error::verification(
             "verification inputs changed during collation",
@@ -241,6 +244,7 @@ fn read_verified(
     repo: &Path,
     revision: &str,
     config: &[u8],
+    custom_source: Option<&str>,
 ) -> Result<(Verified, Vec<u8>), Error> {
     let input = std::str::from_utf8(config).map_err(Error::config)?;
     let parsed = Config::parse(input).map_err(Error::config)?;
@@ -322,6 +326,13 @@ fn read_verified(
         .map_err(Error::verification)?;
     let manifest = serde_json::from_slice(&collated.bytes).map_err(Error::verification)?;
 
+    let mut lean_inputs = crate::provenance::lean_inputs(repo).map_err(Error::verification)?;
+    if let Some(source) = custom_source {
+        lean_inputs["custom_certificate_source_sha256"] = hex_digest(source.as_bytes()).into();
+        lean_inputs["custom_manifest_driver_sha256"] =
+            hex_digest(CUSTOM_MANIFEST.as_bytes()).into();
+    }
+
     Ok((
         Verified {
             revision: revision.to_owned(),
@@ -330,7 +341,7 @@ fn read_verified(
             constants,
             extensions,
             audit,
-            lean_inputs: crate::provenance::lean_inputs(repo).map_err(Error::verification)?,
+            lean_inputs,
         },
         collated.bytes,
     ))
