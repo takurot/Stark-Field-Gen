@@ -6,11 +6,12 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 use stark_field_gen::config::{Architecture, Config};
+use stark_field_gen::custom_prime::proof_source;
 use stark_field_gen::manifest::{
     collate_configured, configured_inputs_digest, hex_digest, BinomialExtension, Collated,
-    Mersenne31Constants, TwoAdicConstants, BABYBEAR_MUL, BABYBEAR_PACKED, BABYBEAR_SCALAR,
-    GOLDILOCKS_MODULUS, GOLDILOCKS_PACKED, GOLDILOCKS_SCALAR, KOALABEAR_MODULUS,
-    MERSENNE31_MODULUS, MERSENNE31_PACKED, MERSENNE31_SCALAR,
+    Mersenne31Constants, TwoAdicConstants, BABYBEAR_PACKED, BABYBEAR_SCALAR, GOLDILOCKS_MODULUS,
+    GOLDILOCKS_PACKED, GOLDILOCKS_SCALAR, KOALABEAR_MODULUS, MERSENNE31_MODULUS, MERSENNE31_PACKED,
+    MERSENNE31_SCALAR,
 };
 
 pub struct Error {
@@ -58,18 +59,6 @@ pub struct Verified {
 }
 
 pub fn require_supported_field(config: &Config) -> Result<(), Error> {
-    if ![
-        BABYBEAR_MUL.modulus,
-        KOALABEAR_MODULUS,
-        MERSENNE31_MODULUS,
-        GOLDILOCKS_MODULUS,
-    ]
-    .contains(&config.field.modulus)
-    {
-        return Err(Error::verification(
-            "no certificates are available for field.modulus",
-        ));
-    }
     if !config
         .targets
         .architectures
@@ -83,6 +72,12 @@ pub fn require_supported_field(config: &Config) -> Result<(), Error> {
 }
 
 pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
+    let parsed = Config::parse(std::str::from_utf8(config).map_err(Error::config)?)
+        .map_err(Error::config)?;
+    let custom_source = parsed
+        .field
+        .is_custom()
+        .then(|| proof_source(parsed.field.modulus));
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let lake = |args: &[&str]| {
         let mut command = Command::new("lake");
@@ -113,7 +108,7 @@ pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
         .tempdir()
         .map_err(Error::environment)?;
     let output = temp.path().join("manifest");
-    let before = verification_key(&repo, &revision, config)?;
+    let before = verification_key(&repo, &revision, config, custom_source.as_deref())?;
     #[cfg(unix)]
     let cache = crate::cache::Cache::open();
     #[cfg(unix)]
@@ -122,7 +117,9 @@ pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
             let cached = temp.path().join("cached");
             if bundle.restore(&cached).is_ok() {
                 if let Ok((verified, _)) = read_verified(&cached, &repo, &revision, config) {
-                    if verification_key(&repo, &revision, config)? == before {
+                    if verification_key(&repo, &revision, config, custom_source.as_deref())?
+                        == before
+                    {
                         return Ok(verified);
                     }
                 }
@@ -137,21 +134,55 @@ pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
     fs::write(&config_file, config).map_err(Error::environment)?;
 
     checked(lake(&["-H", "build"]), 1)?;
-    let axioms = checked(lake(&["-H", "exe", "axiomcheck", "--json"]), 1)?.stdout;
-    let mut manifest = lake(&["-H", "exe", "manifest"]);
-    manifest
-        .args([&output, &config_file])
-        .env("SFG_GENERATOR_REV", &revision);
-    checked(manifest, 1)?;
+    let axioms = if let Some(source) = custom_source.as_deref() {
+        let proof = temp.path().join("CustomField.lean");
+        let object = temp.path().join("CustomField.olean");
+        let driver = temp.path().join("CustomManifest.lean");
+        fs::write(&proof, source).map_err(Error::environment)?;
+        fs::write(&driver, CUSTOM_MANIFEST).map_err(Error::environment)?;
+
+        let mut compile = lake(&["env", "lean", "-DautoImplicit=false", "-R"]);
+        compile.arg(temp.path()).arg("-o").arg(object).arg(proof);
+        checked(compile, 1)?;
+
+        let mut axiomcheck = lake(&[
+            "-H",
+            "exe",
+            "axiomcheck",
+            "--json",
+            "CustomField",
+            "StarkFieldGen.CustomField.certs",
+        ]);
+        axiomcheck.env("LEAN_PATH", temp.path());
+        let axioms = checked(axiomcheck, 1)?.stdout;
+
+        let mut manifest = lake(&["env", "lean", "-DautoImplicit=false", "-R"]);
+        manifest
+            .arg(temp.path())
+            .arg("--run")
+            .args([&driver, &output, &config_file])
+            .env("LEAN_PATH", temp.path())
+            .env("SFG_GENERATOR_REV", &revision);
+        checked(manifest, 1)?;
+        axioms
+    } else {
+        let axioms = checked(lake(&["-H", "exe", "axiomcheck", "--json"]), 1)?.stdout;
+        let mut manifest = lake(&["-H", "exe", "manifest"]);
+        manifest
+            .args([&output, &config_file])
+            .env("SFG_GENERATOR_REV", &revision);
+        checked(manifest, 1)?;
+        axioms
+    };
     fs::write(output.join("axioms.json"), &axioms).map_err(Error::environment)?;
-    if before != verification_key(&repo, &revision, config)? {
+    if before != verification_key(&repo, &revision, config, custom_source.as_deref())? {
         return Err(Error::verification(
             "verification inputs changed while Lean was running",
         ));
     }
 
     let (verified, manifest_bytes) = read_verified(&output, &repo, &revision, config)?;
-    if before != verification_key(&repo, &revision, config)? {
+    if before != verification_key(&repo, &revision, config, custom_source.as_deref())? {
         return Err(Error::verification(
             "verification inputs changed during collation",
         ));
@@ -181,17 +212,28 @@ pub fn run(config: &[u8], fresh: bool) -> Result<Verified, Error> {
     Ok(verified)
 }
 
-fn verification_key(repo: &Path, revision: &str, config: &[u8]) -> Result<String, Error> {
+const CUSTOM_MANIFEST: &str = include_str!("../templates/custom_prime/CustomManifest.lean");
+
+fn verification_key(
+    repo: &Path,
+    revision: &str,
+    config: &[u8],
+    custom_source: Option<&str>,
+) -> Result<String, Error> {
     let inputs = configured_inputs_digest(repo, config).map_err(Error::verification)?;
     let audit_driver = fs::read(repo.join("AxiomCheck.lean")).map_err(Error::verification)?;
     let ir_version = stark_field_gen::ir::VERSION;
-    Ok(hex_digest(
-        format!(
-            "{revision}\0{ir_version}\0{inputs}\0{}",
-            hex_digest(&audit_driver)
-        )
-        .as_bytes(),
-    ))
+    let mut key = format!(
+        "{revision}\0{ir_version}\0{inputs}\0{}",
+        hex_digest(&audit_driver)
+    );
+    if let Some(source) = custom_source {
+        key.push('\0');
+        key.push_str(&hex_digest(source.as_bytes()));
+        key.push('\0');
+        key.push_str(&hex_digest(CUSTOM_MANIFEST.as_bytes()));
+    }
+    Ok(hex_digest(key.as_bytes()))
 }
 
 fn read_verified(
@@ -249,6 +291,12 @@ fn read_verified(
         })?;
         BinomialExtension::check_all(&extensions, modulus).map_err(Error::verification)?;
         (FieldConstants::Mersenne31(constants), extensions)
+    } else if parsed.field.is_custom() {
+        let constants = collated.manifest.custom_constants.ok_or_else(|| {
+            Error::verification("verified manifest is missing custom prime constants")
+        })?;
+        constants.check(modulus).map_err(Error::verification)?;
+        (FieldConstants::Montgomery(constants), Vec::new())
     } else {
         let (constants, extensions) = if modulus == KOALABEAR_MODULUS {
             (
