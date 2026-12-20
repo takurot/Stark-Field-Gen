@@ -58,6 +58,17 @@ by combining four unsigned 32-bit partial products per lane.
 - Each `trunc src dst` has `dst < src`, and each `zext src dst` has `src < dst`.
 - Each output names a defined register.
 
+## Syntactic constant-time check
+
+`Program.isConstantTime` classifies the instructions in a SimdIR program. The Lean theorem
+`Program.isConstantTime_eq_true` covers every straight-line program, including the certified
+field operations represented in this instruction set. At this level, `select` reads both register
+values and returns one value. The condition does not change the instruction sequence.
+
+`checkConstantTime` also accepts inspection-only instruction forms. It rejects branches and
+memory accesses whose condition or address is a register, and rejects division. The theorem
+covers SimdIR syntax. It makes no claim about recipe bodies, Rust lowering, or machine code.
+
 ## Evaluation
 
 `eval prog inputs` returns the output values, or `none` in these cases:
