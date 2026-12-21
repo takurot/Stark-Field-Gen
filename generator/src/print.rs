@@ -215,22 +215,38 @@ fn print_goldilocks_scalar(c: &Collated) -> String {
             r#"#[inline]
 pub fn add(a: u64, b: u64) -> u64 {
     #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
-    if b < MODULUS {
-        // When b is canonical, adding EPSILON after a carry cannot carry again.
-        return add_single_carry(a, b);
-    } else {
-        core::hint::cold_path();
-    }
-    let (sum, carry) = a.overflowing_add(b);
-    let (sum, carry) = sum.overflowing_add(u64::from(carry) * u64::from(u32::MAX));
-    if carry {
-        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
-        keep_second_correction_branch();
-        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
-        core::hint::cold_path();
-        sum + u64::from(u32::MAX)
-    } else {
+    {
+        let mut sum = a;
+        // SAFETY: The first correction is added from the carry flag. If that
+        // addition carries, the same correction fits in the wrapped result.
+        unsafe {
+            core::arch::asm!(
+                "add {sum}, {correction}",
+                "sbb {correction:e}, {correction:e}",
+                "add {sum}, {correction}",
+                "jnc 2f",
+                "add {sum}, {correction}",
+                "2:",
+                sum = inout(reg) sum,
+                correction = inout(reg) b => _,
+                options(pure, nomem, nostack),
+            );
+        }
         sum
+    }
+    #[cfg(not(all(target_arch = "x86_64", not(target_feature = "avx2"))))]
+    {
+        let (sum, carry) = a.overflowing_add(b);
+        let (sum, carry) = sum.overflowing_add(u64::from(carry) * u64::from(u32::MAX));
+        if carry {
+            #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+            keep_second_correction_branch();
+            #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+            core::hint::cold_path();
+            sum + u64::from(u32::MAX)
+        } else {
+            sum
+        }
     }
 }
 "#
