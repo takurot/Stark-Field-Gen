@@ -19,23 +19,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4]
+        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     env:
       RUSTFLAGS: -C target-cpu=x86-64
       SFG_BENCH_BACKEND: fallback
       SFG_BENCH_FIELD: goldilocks
       CARGO_BUILD_JOBS: 1
     steps:
+      - name: Identify the CPU before building
+        id: applicable
+        run: |
+          cpu=$(LC_ALL=C lscpu | awk -F ': *' '/^Model name:/ { print $2 }')
+          printf '%s\n' "$cpu" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$cpu" == *8573C* || "$cpu" == *6975P-C* ]]; then
+            echo 'affected=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v7
+        if: steps.applicable.outputs.affected == 'true'
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
+        if: steps.applicable.outputs.affected == 'true'
         with:
           name: generated-native-goldilocks
           path: target/baseline
           run-id: '50641156038'
           github-token: ${{ github.token }}
       - name: Prepare before and after crates
+        if: steps.applicable.outputs.affected == 'true'
         run: |
           cp -R target/baseline target/candidate
           python3 - <<'PY'
@@ -92,6 +103,7 @@ jobs:
           uptime > target/diagnostics/uptime.txt
           sha256sum target/{baseline,candidate}/src/lib.rs > target/diagnostics/source-digests.txt
       - name: Build and compare the same benchmark
+        if: steps.applicable.outputs.affected == 'true'
         run: |
           for variant in baseline candidate; do
             cargo bench --locked --features plonky3 --manifest-path "target/$variant/Cargo.toml" --bench goldilocks --no-run
@@ -114,9 +126,10 @@ jobs:
             done
           done
       - name: Run candidate differential tests
+        if: steps.applicable.outputs.affected == 'true'
         run: cargo test --locked --all-features --manifest-path target/candidate/Cargo.toml --lib
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && steps.applicable.outputs.affected == 'true'
         with:
           name: goldilocks-fallback-${{ matrix.replicate }}
           path: |
