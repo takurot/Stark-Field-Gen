@@ -574,13 +574,24 @@ jobs:
 
   benchmark-avx512-native:
     needs: lean
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SFG_AVX512_RUNNER || 'ubuntu-latest' }}
+    env:
+      PLATFORM: ${{ vars.SFG_AVX512_RUNNER }}
+      RUSTFLAGS: -C target-cpu=x86-64-v4
     steps:
+      - name: Require a dedicated native AVX-512 runner
+        run: |
+          if [[ -z "$PLATFORM" ]]; then
+            echo '::error::Set SFG_AVX512_RUNNER to a Linux x86-64 runner label that guarantees native AVX-512.'
+            exit 1
+          fi
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Check native x86-64-v4 availability
         id: hardware
         env:
-          PLATFORM: ubuntu-latest
+          LC_ALL: C
         run: |
           mkdir -p target/native-avx512
           python3 - <<'PY'
@@ -596,13 +607,17 @@ jobs:
           )
           cpu = subprocess.check_output(['lscpu', '--json'], text=True)
           model = next(row['data'] for row in json.loads(cpu)['lscpu'] if row['field'] == 'Model name:')
-          flags = set(topology['flags'].split())
+          flags = set(topology.get('flags', '').split())
           required = {'avx512f', 'avx512dq', 'avx512bw', 'avx512cd', 'avx512vl'}
-          native = os.uname().machine == 'x86_64' and required.issubset(flags)
+          architecture = os.uname().machine
+          missing = sorted(required - flags)
+          native = architecture == 'x86_64' and not missing
           Path('target/native-avx512/availability.json').write_text(json.dumps({
+              'architecture': architecture,
               'attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
               'cpu': model,
               'cpu_flags': sorted(flags),
+              'missing_cpu_flags': missing,
               'native': native,
               'platform': os.environ['PLATFORM'],
               'revision': os.environ['GITHUB_SHA'],
@@ -610,6 +625,9 @@ jobs:
           }, indent=2) + '\n')
           with Path(os.environ['GITHUB_OUTPUT']).open('a') as out:
               out.write(f'avx512_available={str(native).lower()}\n')
+          if not native:
+              print(f"::error::Expected x86_64 with native AVX-512, got {architecture}. "
+                    f"Missing CPU flags: {', '.join(missing) or 'none'}.")
           PY
       - uses: actions/download-artifact@v8
         if: steps.hardware.outputs.avx512_available == 'true'
@@ -621,7 +639,6 @@ jobs:
       - name: Measure each field on native AVX-512
         if: steps.hardware.outputs.avx512_available == 'true'
         env:
-          RUSTFLAGS: -C target-cpu=x86-64-v4
           SFG_BENCH_BACKEND: avx512
           SFG_BENCH_BUILD_DIR: ${{ github.workspace }}/target/native-avx512-build
         run: |
@@ -632,9 +649,9 @@ jobs:
           done
           exit "$status"
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && steps.hardware.outcome == 'success'
         with:
-          name: native-avx512-ubuntu-latest-${{ github.run_attempt }}
+          name: native-avx512-${{ github.run_attempt }}
           path: |
             target/native-avx512/availability.json
             target/native-avx512/*/benchmark-evidence.json
