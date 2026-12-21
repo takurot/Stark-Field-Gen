@@ -1,0 +1,94 @@
+name: Goldilocks fallback diagnosis
+
+on:
+  push:
+    branches: [diagnose/issue-95-goldilocks-fallback]
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        replicate: [1, 2, 3, 4]
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64
+      SFG_BENCH_BACKEND: fallback
+      SFG_BENCH_FIELD: goldilocks
+      CARGO_BUILD_JOBS: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: generated-native-goldilocks
+          path: target/baseline
+          run-id: '50641156038'
+          github-token: ${{ github.token }}
+      - name: Prepare before and after crates
+        run: |
+          cp -R target/baseline target/candidate
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("target/candidate/src/lib.rs")
+          source = path.read_text()
+          fast_path = """    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
+              if b < MODULUS {
+                  // When b is canonical, adding EPSILON after a carry cannot carry again.
+                  return add_single_carry(a, b);
+              } else {
+                  core::hint::cold_path();
+              }
+          """
+          assert source.count(fast_path) == 1
+          path.write_text(source.replace(fast_path, ""))
+          PY
+          mkdir -p target/diagnostics
+          lscpu > target/diagnostics/lscpu.txt
+          uptime > target/diagnostics/uptime.txt
+          sha256sum target/{baseline,candidate}/src/lib.rs > target/diagnostics/source-digests.txt
+      - name: Build and compare the same benchmark
+        run: |
+          for variant in baseline candidate; do
+            cargo bench --locked --features plonky3 --manifest-path "target/$variant/Cargo.toml" --bench goldilocks --no-run
+            binary=$(find "target/$variant/target/release/deps" -maxdepth 1 -type f -name 'goldilocks-*' -executable)
+            test -n "$binary"
+            cp "$binary" "target/$variant/benchmark"
+            objdump -dwC "$binary" | gzip > "target/diagnostics/$variant.asm.gz"
+          done
+
+          for repeat in 1 2 3 4 5; do
+            for variant in baseline candidate; do
+              out="target/diagnostics/$variant-$repeat"
+              mkdir -p "$out"
+              printf '%s\n' "$(LC_ALL=C lscpu | awk -F ': *' '/^Model name:/ { print $2 }')" "$(rustc --version)" "$RUSTFLAGS" > "$out/environment.txt"
+              CRITERION_HOME="$PWD/$out/target/criterion" "target/$variant/benchmark" --bench | tee "$out/criterion.log"
+              status=0
+              python3 scripts/report-babybear-bench.py "$out" goldilocks > "$out/result.md" || status=$?
+              test -f "$out/benchmark-evidence.json"
+              test "$status" -le 1
+            done
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: goldilocks-fallback-${{ matrix.replicate }}
+          path: |
+            target/diagnostics/*.txt
+            target/diagnostics/*.asm.gz
+            target/diagnostics/*/environment.txt
+            target/diagnostics/*/criterion.log
+            target/diagnostics/*/result.md
+            target/diagnostics/*/benchmark-evidence.json
+          if-no-files-found: error
