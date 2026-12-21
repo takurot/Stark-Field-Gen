@@ -214,17 +214,16 @@ fn print_goldilocks_scalar(c: &Collated) -> String {
         "add" => {
             r#"#[inline]
 pub fn add(a: u64, b: u64) -> u64 {
-    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
-    if b < MODULUS {
-        // When b is canonical, adding EPSILON after a carry cannot carry again.
-        return add_single_carry(a, b);
-    } else {
-        core::hint::cold_path();
-    }
     let (sum, carry) = a.overflowing_add(b);
     let (sum, carry) = sum.overflowing_add(u64::from(carry) * u64::from(u32::MAX));
     if carry {
-        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
+        {
+            // SAFETY: A second carry needs a + b >= 2^64 + MODULUS.
+            // That sum is unreachable if either operand is at most MODULUS.
+            unsafe { core::hint::assert_unchecked(a > MODULUS && b > MODULUS); }
+        }
+        #[cfg(target_arch = "x86_64")]
         keep_second_correction_branch();
         #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
         core::hint::cold_path();
@@ -241,7 +240,12 @@ pub fn sub(a: u64, b: u64) -> u64 {
     let (diff, borrow) = a.overflowing_sub(b);
     let (diff, borrow) = diff.overflowing_sub(u64::from(borrow) * u64::from(u32::MAX));
     if borrow {
-        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
+        {
+            // SAFETY: A second borrow implies b - a > MODULUS.
+            unsafe { core::hint::assert_unchecked(a < u64::from(u32::MAX) - 1 && b > MODULUS); }
+        }
+        #[cfg(target_arch = "x86_64")]
         keep_second_correction_branch();
         diff - u64::from(u32::MAX)
     } else {
@@ -249,7 +253,7 @@ pub fn sub(a: u64, b: u64) -> u64 {
     }
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+#[cfg(target_arch = "x86_64")]
 #[inline(always)]
 fn keep_second_correction_branch() {
     // Keep code for the rare second correction outside the common butterfly path.
