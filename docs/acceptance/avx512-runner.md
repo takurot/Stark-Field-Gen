@@ -10,6 +10,7 @@ If the variable is unset, the job fails with a configuration error in the job lo
 If the label is configured and no runner matches it, GitHub leaves the job queued.
 If a runner lacks the required CPU features, the job fails and the
 `native-avx512-<attempt>` artifact records the CPU and missing flags.
+Phase 3 acceptance reports failed prerequisites before downloading benchmark evidence.
 
 On a qualified runner, the artifact contains availability evidence and one
 benchmark report per preset. Phase 3 checks the CPU, run, attempt, revision,

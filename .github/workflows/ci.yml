@@ -724,9 +724,16 @@ jobs:
       - name: Record Phase 2 evidence
         run: python3 scripts/report-phase-two.py evidence >> "$GITHUB_STEP_SUMMARY"
   phase-three-acceptance:
+    if: always()
     needs: [phase-two-acceptance, benchmark-avx512-native]
     runs-on: ubuntu-latest
     steps:
+      - name: Require Phase 2 and native AVX-512 benchmarks
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "- " + .key + " " + .value.result' <<< "$JOB_RESULTS" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success")' <<< "$JOB_RESULTS"
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
