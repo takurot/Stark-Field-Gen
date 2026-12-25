@@ -87,7 +87,8 @@ def main():
         revision,
         run_id,
     )
-    assert availability["native"] is True and NATIVE_FLAGS.issubset(availability["cpu_flags"]), availability
+    assert availability["native"] is True and availability["architecture"] == "x86_64", availability
+    assert NATIVE_FLAGS.issubset(availability["cpu_flags"]) and availability["missing_cpu_flags"] == [], availability
     platform = availability["platform"]
     for field in FIELDS:
         record = load(availability_path.parent / field / "benchmark-evidence.json")
