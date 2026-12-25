@@ -84,6 +84,61 @@ generated crate. The `integrations.bytemuck` and `integrations.rand` settings
 enable byte inspection and rejection sampling, respectively. The Plonky3
 adapter provides the pinned BabyBear binomial extensions of degrees 4, 5, and 8.
 
+## Audit a generated crate in GitHub Actions
+
+The [audit Action](action.yml) regenerates a crate from a trusted generator
+commit and the original configuration. It compares the candidate with the
+regenerated crate and runs locked Cargo tests on the regenerated copy.
+
+To audit a vendored crate in another repository, add this workflow under
+`.github/workflows/`. Set `crate` and `config` to the paths used in your
+repository. The example runs on GitHub-hosted Ubuntu and pins both the Action
+and the generator to a commit from this repository.
+
+```yaml
+name: Audit generated field crate
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: takurot/Stark-Field-Gen@a9c362ec706252af98b9a823b6f46fb4bf16d9ce
+        id: field-audit
+        with:
+          crate: vendor/verified-babybear
+          config: audit/babybear.toml
+          generator-rev: a9c362ec706252af98b9a823b6f46fb4bf16d9ce
+```
+
+| Input | Required | Meaning |
+| --- | --- | --- |
+| `crate` | Yes | Directory containing the candidate crate exactly as generated. |
+| `config` | Yes | Original TOML configuration obtained from a trusted source. For a scalar example, see [BabyBear fallback](examples/babybear-fallback.toml). |
+| `generator-rev` | Yes | Full lowercase commit SHA of the trusted generator revision used to build the crate. Update it to the revision you intend to trust. |
+| `conformance-dir` | For native generation | Directory containing the same trusted backend conformance records used to generate the candidate. |
+
+Relative paths resolve from `GITHUB_WORKSPACE`. Keep the trusted configuration
+and conformance records outside the candidate directory. When auditing a
+candidate from a PR, source the expected configuration, generator SHA, and
+conformance records from a maintainer-controlled revision.
+
+The Action succeeds when the audit exits with code `0`. A candidate mismatch
+returns `3` and fails the step. Other nonzero statuses also fail the step.
+After the audit command runs, its status is available as
+`steps.field-audit.outputs.exit-code`. The
+[Audit Action workflow](.github/workflows/audit-action.yml) checks both an
+original crate and a modified copy.
+
 ## Custom Montgomery fields
 
 Use a prime strictly between 2³⁰ and 2³¹. The generator routes the four preset moduli
@@ -125,3 +180,7 @@ scripts/pipeline.sh  # proofs, manifest, generated crate in target/generated/, i
 For the Phase 0 pipeline, `stark-field-gen print-poc` trusts the provenance of the manifest it reads. `scripts/pipeline.sh` is the supported path, because it builds and audits the proofs before it writes the manifest. See "Collation" in [docs/SIMDIR.md](docs/SIMDIR.md).
 
 Toolchains are pinned in `lean-toolchain` (Lean 4 v4.34.1, Mathlib v4.34.1 in `lake-manifest.json`) and `rust-toolchain.toml` (Rust 1.99.0).
+
+## License
+
+Stark-Field-Gen is licensed under the [Apache License, Version 2.0](LICENSE).
