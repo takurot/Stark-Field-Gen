@@ -1,47 +1,15 @@
-name: Safe Goldilocks fallback validation
+name: Safe Goldilocks fallback comparison in the CI crate
 on:
   push:
     branches: [diagnose/issue-95-safe-fallback]
 permissions:
   contents: read
+  actions: read
 defaults:
   run:
     shell: bash
 jobs:
-  generate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: leanprover/lean-action@v1
-        with:
-          use-mathlib-cache: true
-      - name: Verify and generate the fallback crate
-        run: |
-          mkdir -p target
-          sed -e 's/^plonky3_compat = false/plonky3_compat = true/' \
-            -e 's/^serde = false/serde = true/' \
-            -e 's/^bytemuck = false/bytemuck = true/' \
-            -e 's/^rand = false/rand = true/' \
-            -e 's/^generate_benches = false/generate_benches = true/' \
-            examples/goldilocks-fallback.toml > target/goldilocks.toml
-          cargo run --locked -- verify --config target/goldilocks.toml > target/goldilocks-verified.json
-          cargo run --locked -- generate --config target/goldilocks.toml --out target/goldilocks
-          jq -e --slurpfile verified target/goldilocks-verified.json \
-            '.verification_status == "verified" and .ir_manifest == $verified[0] and .packing_conformance == []' \
-            target/goldilocks/PROVENANCE.json
-          if grep -nE 'asm!|assert_unchecked|unsafe[[:space:]]*\{' target/goldilocks/src/lib.rs; then
-            exit 1
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: generated-safe-goldilocks
-          path: target/goldilocks
-          if-no-files-found: error
   measure:
-    needs: generate
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -67,30 +35,34 @@ jobs:
         if: steps.cpu.outputs.affected == 'true'
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
-        if: steps.cpu.outputs.affected == 'true'
-        with:
-          name: generated-safe-goldilocks
-          path: target/goldilocks
-      - name: Run candidate differential tests
+          fetch-depth: 2
+      - name: Prepare the CI package with the verified scalar source
         if: steps.cpu.outputs.affected == 'true'
         env:
-          SFG_EXPECT_BACKEND: fallback
-          SFG_EXPECT_PACKING_WIDTH: '1'
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh run download 51757237948 -n generated-native-goldilocks -D target/baseline
+          gh run download 51789050589 -n generated-safe-goldilocks -D target/verified-safe
+          jq -e '.verification_status == "verified" and .generator_revision == "3b68af4eedd8fa2acf243c40c46bdb8b08397508"' target/baseline/PROVENANCE.json >/dev/null
+          jq -e '.verification_status == "verified" and .generator_revision == "43e358a47cf1974014a7146afd2a1dbc06fe9c59"' target/verified-safe/PROVENANCE.json >/dev/null
+          test "$(git rev-parse HEAD:generator/src/print.rs)" = "$(git rev-parse HEAD^:generator/src/print.rs)"
+          cmp target/baseline/benches/goldilocks.rs target/verified-safe/benches/goldilocks.rs
+          cmp target/baseline/Cargo.lock target/verified-safe/Cargo.lock
+          cp -R target/baseline target/candidate
+          cp target/verified-safe/src/lib.rs target/candidate/src/lib.rs
+          rm target/candidate/PROVENANCE.json
           mkdir -p target/evidence
-          cargo test --locked --all-features --manifest-path target/goldilocks/Cargo.toml --lib | tee target/evidence/test.log
-          grep -F 'tests::arithmetic_at_storage_boundaries_and_random_words ... ok' target/evidence/test.log
-          grep -F 'packing::plonky3_tests::serde_and_raw_bytes_match_pinned_upstream ... ok' target/evidence/test.log
-      - name: Measure against Plonky3 under the existing gate
+          sha256sum target/{baseline,candidate,verified-safe}/src/lib.rs target/baseline/{Cargo.toml,Cargo.lock,benches/goldilocks.rs} > target/evidence/source-sha256.txt
+          lscpu > target/evidence/lscpu.txt
+      - name: Compare the baseline and safe Rust on the same host
         if: steps.cpu.outputs.affected == 'true'
         run: |
-          sha256sum target/goldilocks/src/lib.rs > target/evidence/source-sha256.txt
-          lscpu > target/evidence/lscpu.txt
           status=0
-          for repeat in 1 2 3; do
-            out="target/evidence/run-$repeat"
-            bash scripts/bench-babybear.sh target/goldilocks "$out" || status=1
+          for variant in baseline candidate candidate candidate; do
+            n=${n:-0}
+            n=$((n + 1))
+            out="target/evidence/$variant-$n"
+            bash scripts/bench-babybear.sh "target/$variant" "$out" || status=1
             test -s "$out/benchmark-evidence.json"
           done
           exit "$status"
@@ -99,7 +71,6 @@ jobs:
         with:
           name: safe-goldilocks-${{ matrix.replicate }}
           path: |
-            target/evidence/test.log
             target/evidence/*.txt
             target/evidence/*/benchmark-evidence.json
             target/evidence/*/result.md
