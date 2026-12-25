@@ -1,4 +1,4 @@
-name: Safe Goldilocks fallback comparison in the CI crate
+name: Safe Goldilocks multiplication diagnostics
 on:
   push:
     branches: [diagnose/issue-95-safe-fallback]
@@ -35,7 +35,7 @@ jobs:
         if: steps.cpu.outputs.affected == 'true'
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Prepare the CI package with the verified scalar source
         if: steps.cpu.outputs.affected == 'true'
         env:
@@ -45,23 +45,53 @@ jobs:
           gh run download 51789050589 -n generated-safe-goldilocks -D target/verified-safe
           jq -e '.verification_status == "verified" and .generator_revision == "3b68af4eedd8fa2acf243c40c46bdb8b08397508"' target/baseline/PROVENANCE.json >/dev/null
           jq -e '.verification_status == "verified" and .generator_revision == "43e358a47cf1974014a7146afd2a1dbc06fe9c59"' target/verified-safe/PROVENANCE.json >/dev/null
-          test "$(git rev-parse HEAD:generator/src/print.rs)" = "$(git rev-parse HEAD^:generator/src/print.rs)"
+          test "$(git rev-parse HEAD:generator/src/print.rs)" = "$(git rev-parse 43e358a:generator/src/print.rs)"
           cmp target/baseline/benches/goldilocks.rs target/verified-safe/benches/goldilocks.rs
           cmp target/baseline/Cargo.lock target/verified-safe/Cargo.lock
-          cp -R target/baseline target/candidate
-          cp target/verified-safe/src/lib.rs target/candidate/src/lib.rs
-          rm target/candidate/PROVENANCE.json
           mkdir -p target/evidence
-          sha256sum target/{baseline,candidate,verified-safe}/src/lib.rs target/baseline/{Cargo.toml,Cargo.lock,benches/goldilocks.rs} > target/evidence/source-sha256.txt
           lscpu > target/evidence/lscpu.txt
-      - name: Compare the baseline and safe Rust on the same host
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import shutil
+
+          scalar = Path("target/verified-safe/src/lib.rs").read_text()
+          original = "    sum + u64::from(0u32.wrapping_sub(u32::from(carry)))"
+          variants = {
+              "cold-carry": (
+                  "    if carry {\n"
+                  "        core::hint::cold_path();\n"
+                  "        sum + u64::from(u32::MAX)\n"
+                  "    } else {\n"
+                  "        sum\n"
+                  "    }"
+              ),
+              "cold-barrier": (
+                  "    if carry {\n"
+                  "        core::hint::cold_path();\n"
+                  "        core::hint::black_box(());\n"
+                  "        sum + u64::from(u32::MAX)\n"
+                  "    } else {\n"
+                  "        sum\n"
+                  "    }"
+              ),
+              "choose-corrected": (
+                  "    if carry { sum + u64::from(u32::MAX) } else { sum }"
+              ),
+          }
+          assert scalar.count(original) == 1
+          for name, replacement in variants.items():
+              path = Path("target") / name
+              shutil.copytree("target/baseline", path)
+              (path / "PROVENANCE.json").unlink()
+              (path / "src/lib.rs").write_text(scalar.replace(original, replacement))
+          PYTHON
+          sha256sum target/*/src/lib.rs target/baseline/{Cargo.toml,Cargo.lock,benches/goldilocks.rs} > target/evidence/source-sha256.txt
+      - name: Compare safe carry corrections
         if: steps.cpu.outputs.affected == 'true'
         run: |
           status=0
-          for variant in baseline candidate candidate candidate; do
-            n=${n:-0}
-            n=$((n + 1))
-            out="target/evidence/$variant-$n"
+          for variant in cold-carry cold-barrier choose-corrected; do
+            out="target/evidence/$variant"
             bash scripts/bench-babybear.sh "target/$variant" "$out" || status=1
             test -s "$out/benchmark-evidence.json"
           done
