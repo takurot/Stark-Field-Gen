@@ -262,7 +262,12 @@ fn reduce_product_limbs(lo: u64, high: u64, folded: u64) -> u64 {
         difference -= u64::from(u32::MAX);
     }
     let (sum, carry) = difference.overflowing_add(folded);
-    sum + u64::from(0u32.wrapping_sub(u32::from(carry)))
+    // Select the corrected product before adding it to the dot accumulator.
+    if carry {
+        sum + u64::from(u32::MAX)
+    } else {
+        sum
+    }
 }
 
 #[cfg(not(target_arch = "x86_64"))]
