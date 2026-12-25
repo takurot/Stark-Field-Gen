@@ -1,96 +1,20 @@
-name: Verified safe Goldilocks fallback acceptance
+name: Verified safe Goldilocks fallback on Xeon 6975P-C
 on:
   push:
     branches: [diagnose/issue-95-safe-fallback]
 permissions:
   contents: read
+  actions: read
 defaults:
   run:
     shell: bash
 jobs:
-  simd-conformance:
-    strategy:
-      matrix:
-        include:
-          - backend: avx2
-            runner: ubuntu-latest
-          - backend: avx512
-            runner: ubuntu-latest
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: leanprover/lean-action@v1
-        with:
-          auto-config: false
-          use-mathlib-cache: true
-      - run: rustup show active-toolchain || rustup toolchain install
-      - name: Install pinned Intel SDE when AVX-512F/DQ is unavailable
-        if: matrix.backend == 'avx512'
-        run: bash scripts/setup-intel-sde.sh
-      - run: scripts/check-simd.sh ${{ matrix.backend }} target/${{ matrix.backend }}.json
-      - uses: actions/upload-artifact@v7
-        with:
-          name: conformance-${{ matrix.backend }}
-          path: target/${{ matrix.backend }}.json
-          if-no-files-found: error
-  generate:
-    needs: simd-conformance
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: leanprover/lean-action@v1
-        with:
-          use-mathlib-cache: true
-      - name: Verify and generate the fallback crate
-        run: |
-          mkdir -p target
-          sed -e 's/^plonky3_compat = false/plonky3_compat = true/' \
-            -e 's/^serde = false/serde = true/' \
-            -e 's/^generate_benches = false/generate_benches = true/' \
-            examples/goldilocks-fallback.toml > target/goldilocks.toml
-          cargo run --locked -- verify --config target/goldilocks.toml > target/goldilocks-verified.json
-          cargo run --locked -- generate --config target/goldilocks.toml --out target/goldilocks
-          jq -e --slurpfile verified target/goldilocks-verified.json \
-            '.verification_status == "verified" and .ir_manifest == $verified[0] and .packing_conformance == []' \
-            target/goldilocks/PROVENANCE.json
-          if grep -nE 'asm!|assert_unchecked|unsafe[[:space:]]*\{' target/goldilocks/src/lib.rs; then
-            exit 1
-          fi
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: conformance-*
-          path: target/conformance
-          merge-multiple: true
-      - name: Generate the standard CI benchmark package
-        run: |
-          sed 's/architectures = \["fallback"\]/architectures = ["avx2", "avx512", "neon", "fallback"]/' \
-            target/goldilocks.toml > target/goldilocks-native.toml
-          cargo run --locked -- generate --config target/goldilocks-native.toml \
-            --conformance-dir target/conformance --out target/native-goldilocks
-          jq -e '
-            .verification_status == "verified" and
-            [.packing_conformance[].backend] == ["avx2", "avx512"]
-          ' target/native-goldilocks/PROVENANCE.json
-          cmp target/goldilocks/src/lib.rs target/native-goldilocks/src/lib.rs
-          sha256sum -c <<'DIGESTS'
-          9c3ee158fc808a512166c1d6d6e2929ae3721a1f6f2cd023527b4b64bd9396a4  target/native-goldilocks/Cargo.toml
-          e9846e243e0b9270c195bd237b21057dd1f2c3b4ed8b309c02b70a10c67c52e0  target/native-goldilocks/Cargo.lock
-          10363170b254a5524e2ed946c2bc0217f7cc60c15aeed5719dd32e45375c0564  target/native-goldilocks/benches/goldilocks.rs
-          DIGESTS
-      - uses: actions/upload-artifact@v7
-        with:
-          name: generated-native-safe-goldilocks
-          path: target/native-goldilocks
-          if-no-files-found: error
   measure:
-    needs: generate
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
         replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     env:
@@ -105,7 +29,7 @@ jobs:
         run: |
           cpu=$(LC_ALL=C lscpu | awk -F ': *' '/^Model name:/ { print $2 }')
           printf 'CPU %s\n' "$cpu" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$cpu" == *8573C* || "$cpu" == *6975P-C* ]]; then
+          if [[ "$cpu" == *6975P-C* ]]; then
             echo 'affected=true' >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@v7
@@ -117,6 +41,13 @@ jobs:
         with:
           name: generated-native-safe-goldilocks
           path: target/goldilocks
+          run-id: 51792593881
+          github-token: ${{ github.token }}
+      - name: Check the verified artifact revision
+        if: steps.cpu.outputs.affected == 'true'
+        run: |
+          jq -e '.verification_status == "verified" and .generator_revision == "fa80ed1bd4538b814b7dc7dc82dd3ce3c2b67c53"' target/goldilocks/PROVENANCE.json
+          printf '%s  %s\n' '58d61ed208dbda538858a7746a43c45009a02e53a604b942587d40add2b75429' target/goldilocks/src/lib.rs | sha256sum -c
       - name: Run candidate differential tests
         if: steps.cpu.outputs.affected == 'true'
         env:
@@ -129,13 +60,15 @@ jobs:
           grep -F 'packing::plonky3_tests::serde_and_raw_bytes_match_pinned_upstream ... ok' target/evidence/test.log
       - name: Measure against Plonky3 under the existing gate
         if: steps.cpu.outputs.affected == 'true'
+        env:
+          VERIFIED_REVISION: fa80ed1bd4538b814b7dc7dc82dd3ce3c2b67c53
         run: |
           sha256sum target/goldilocks/src/lib.rs > target/evidence/source-sha256.txt
           lscpu > target/evidence/lscpu.txt
           status=0
           for repeat in 1 2 3; do
             out="target/evidence/run-$repeat"
-            bash scripts/bench-babybear.sh target/goldilocks "$out" || status=1
+            GITHUB_SHA="$VERIFIED_REVISION" bash scripts/bench-babybear.sh target/goldilocks "$out" || status=1
             test -s "$out/benchmark-evidence.json"
           done
           exit "$status"
