@@ -215,17 +215,8 @@ fn print_goldilocks_scalar(c: &Collated) -> String {
             r#"#[inline]
 pub fn add(a: u64, b: u64) -> u64 {
     let (sum, carry) = a.overflowing_add(b);
-    let (sum, carry) = sum.overflowing_add(u64::from(carry) * u64::from(u32::MAX));
+    let (sum, carry) = sum.overflowing_add(u64::from(0u32.wrapping_sub(u32::from(carry))));
     if carry {
-        #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
-        {
-            // SAFETY: A second carry needs a + b >= 2^64 + MODULUS.
-            // That sum is unreachable if either operand is at most MODULUS.
-            unsafe { core::hint::assert_unchecked(a > MODULUS && b > MODULUS); }
-        }
-        #[cfg(target_arch = "x86_64")]
-        keep_second_correction_branch();
-        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
         core::hint::cold_path();
         sum + u64::from(u32::MAX)
     } else {
@@ -238,27 +229,13 @@ pub fn add(a: u64, b: u64) -> u64 {
             r#"#[inline]
 pub fn sub(a: u64, b: u64) -> u64 {
     let (diff, borrow) = a.overflowing_sub(b);
-    let (diff, borrow) = diff.overflowing_sub(u64::from(borrow) * u64::from(u32::MAX));
+    let (diff, borrow) = diff.overflowing_sub(u64::from(0u32.wrapping_sub(u32::from(borrow))));
     if borrow {
-        #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
-        {
-            // SAFETY: A second borrow implies b - a > MODULUS.
-            unsafe { core::hint::assert_unchecked(a < u64::from(u32::MAX) - 1 && b > MODULUS); }
-        }
-        #[cfg(target_arch = "x86_64")]
-        keep_second_correction_branch();
+        core::hint::cold_path();
         diff - u64::from(u32::MAX)
     } else {
         diff
     }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[inline(always)]
-fn keep_second_correction_branch() {
-    // Keep code for the rare second correction outside the common butterfly path.
-    // SAFETY: The empty assembly has no operands and touches no flags, memory or stack.
-    unsafe { core::arch::asm!("", options(nomem, nostack, preserves_flags)); }
 }
 "#
         }
@@ -284,24 +261,13 @@ fn reduce_product_limbs(lo: u64, high: u64, folded: u64) -> u64 {
         core::hint::cold_path();
         difference -= u64::from(u32::MAX);
     }
-    add_single_carry(difference, folded)
-}
-
-#[cfg(target_arch = "x86_64")]
-#[inline(always)]
-fn add_single_carry(mut sum: u64, mut correction: u64) -> u64 {
-    // SAFETY: Both operands are initialized registers. The 32-bit subtraction
-    // writes either zero or u32::MAX according to the carry flag.
-    unsafe {
-        core::arch::asm!(
-            "add {sum}, {correction}",
-            "sbb {correction:e}, {correction:e}",
-            sum = inout(reg) sum,
-            correction = inout(reg) correction,
-            options(pure, nomem, nostack),
-        );
+    let (sum, carry) = difference.overflowing_add(folded);
+    // Select the corrected product before adding it to the dot accumulator.
+    if carry {
+        sum + u64::from(u32::MAX)
+    } else {
+        sum
     }
-    sum + correction
 }
 
 #[cfg(not(target_arch = "x86_64"))]
